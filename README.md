@@ -1,43 +1,49 @@
-# 🛒 DailyDrop — Full-Stack Grocery Delivery Platform
+# DailyDrop 🛒 — Full-Stack Quick-Commerce Web Application
 
-> **Target Role**: Junior Backend Developer / Python Full-Stack Engineer  
-> **Core Deliverable**: Production-ready grocery delivery platform featuring atomic inventory checkout transactions, session-based cart persistence, modular Blueprint + Service architecture, and 42 automated Pytest unit tests.
-
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-dailydrop17.vercel.app-red?style=flat-square&logo=vercel)](https://dailydrop17.vercel.app/)
-[![Tests](https://img.shields.io/badge/Pytest-42%20Passed-brightgreen?style=flat-square&logo=pytest)](tests/)
+[![CI Pipeline](https://github.com/Spidey173/Dailydrop/actions/workflows/ci.yml/badge.svg)](https://github.com/Spidey173/Dailydrop/actions)
+[![Tests](https://img.shields.io/badge/Pytest-61%20Passed-brightgreen?style=flat-square&logo=pytest)](tests/)
 [![Backend](https://img.shields.io/badge/Backend-Python%20%7C%20Flask-blue?style=flat-square&logo=python)](app.py)
 [![Database](https://img.shields.io/badge/Database-PostgreSQL%20(Neon)-336791?style=flat-square&logo=postgresql&logoColor=white)](database.py)
 [![Cache](https://img.shields.io/badge/Cache-Redis%20(Fallback%20Safe)-DC382D?style=flat-square&logo=redis&logoColor=white)](services/redis_service.py)
 [![License](https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square)](LICENSE)
 
-🔗 **[Live Storefront](https://dailydrop17.vercel.app/)** | 🛡️ **[Admin Portal](https://dailydrop17.vercel.app/admin_login)** | 📦 **[GitHub Repository](https://github.com/Spidey173/Dailydrop)**
+🔗 **[Live Storefront](https://dailydrop17.vercel.app/)** | 🛡️ **[Admin Portal](https://dailydrop17.vercel.app/admin_login)** | 🩺 **[Health Status](https://dailydrop17.vercel.app/healthz)** | 📦 **[GitHub Repository](https://github.com/Spidey173/Dailydrop)**
 
 ---
 
 ## ⚡ Standout Metrics At A Glance
 
-| 📦 Catalog Scale | 🧪 Test Suite | 🛡️ Concurrency Safety | ⚡ Live Search | 🌐 Deployment |
+| 📦 Catalog Scale | 🧪 Test Suite | 🛡️ Concurrency & Integrity | ⚡ Live Search | 🌐 Deployment |
 | :---: | :---: | :---: | :---: | :---: |
-| **200+ Products across 10 Categories** | **42 / 42 Pytest Tests Passed** | **Atomic DB Transactions (Zero Oversell)** | **Sub-Second Client-Side Filtering** | **Vercel Serverless WSGI + Neon Cloud DB** |
+| **200+ Products across 10 Categories** | **61 / 61 Pytest Tests Passing** | **Server-Authoritative Pricing & Atomic Transactions** | **Sub-Second Client-Side Filtering** | **Vercel Serverless WSGI + Neon Cloud DB** |
 
 ---
 
-## 🏆 3 Core Engineering Highlights
+## 🏆 5 Core Engineering Highlights
 
-### 1. 🛡️ Atomic Inventory Decrementing & Concurrency Protection
-* **Problem**: In e-commerce checkout flows, concurrent orders can lead to race conditions where the same remaining stock is sold twice (negative inventory).
-* **Implementation**: Stock verification and decrementing execute within an atomic database transaction. If any item in the cart lacks sufficient quantity, the transaction rolls back cleanly, protecting inventory consistency.
-* **Resilience**: Integrated Redis-based atomic decrement helper scripts for high-concurrency environments, paired with graceful database-level transaction fallbacks.
+### 1. 🛡️ Server-Authoritative Checkout & Catalog Integrity
+* **Problem**: Untrusted client-side payloads can forge item prices, submit nonexistent or outdated product IDs, or cause negative stock under concurrent checkout spikes.
+* **Implementation**: Checkout is strictly server-authoritative. The backend validates every cart item against the live database catalog, rejecting unlisted items. Product prices, discounts, delivery fees, and order totals are recomputed from database records and saved as immutable snapshots into `orders` and `order_items`.
+* **Atomic Concurrency**: Inventory decrements use conditional SQL (`UPDATE products SET stock = stock - %s WHERE stock >= %s`) within an atomic transaction. If any single item lacks sufficient stock, the entire checkout rolls back cleanly.
 
-### 2. 🏛️ Modular Service-Oriented Monolith
-* **Problem**: Large Flask codebases often become unmaintainable when SQL queries and business logic are mixed directly into HTTP route handlers.
-* **Implementation**: Architected with Flask **Blueprints** (`auth`, `cart`, `products`, `admin`) strictly separated from a dedicated **Service Layer** (`order_service.py`, `auth_service.py`, `product_service.py`, `payment_service.py`).
-* **Benefit**: Enables isolated unit testing, easy feature additions, and clean separation of concerns.
+### 2. 💳 Strict Payment Lifecycle & State Machine
+* **Pending Order Ownership**: Payment verification (`/api/verify-payment`) strictly verifies that the order exists in `pending_orders` and belongs to the authenticated user's session before confirming payment or mutating inventory.
+* **Webhook Idempotency & Replay Protection**: The Razorpay webhook handler cryptographically verifies HMAC-SHA256 signatures and handles duplicate or out-of-order delivery gracefully without regressing downstream fulfillment status.
+* **Finite State Machine (FSM)**: Orders follow a strict progression (`Created` → `Processing` → `Packed` → `Shipped` → `Out for Delivery` → `Delivered`). Terminal states (`Delivered`, `Cancelled`) are immutable and cannot be updated.
 
-### 3. 🔄 Resilient Dual-Engine Database & Cache Fallback
-* **Problem**: Cloud services occasionally fail or disconnect; local development shouldn't require spinning up remote cloud instances.
-* **Implementation**: Configured for Neon Serverless PostgreSQL with connection pooling (`psycopg2`) in production, with seamless zero-config SQLite fallback for local test automation and CI/CD pipelines.
-* **Cache Safety**: Read-through Redis caching accelerates frequent catalog queries, designed to degrade gracefully to direct database queries without throwing errors if the cache is unreachable.
+### 3. 🏛️ Service-Oriented Architecture & Versioned Migrations
+* **Decoupled Architecture**: Routes in Flask **Blueprints** (`auth`, `cart`, `products`, `admin`) delegate all business logic to a dedicated **Service Layer** (`order_service.py`, `auth_service.py`, `product_service.py`, `payment_service.py`, `idempotency_service.py`).
+* **Versioned Database Migrations**: Incremental schema changes are managed via versioned migration scripts in `migrations/` and applied idempotently via `python -m migrations.runner`, recording execution in the `schema_migrations` audit table.
+* **Dead Code Elimination**: Monolithic prototypes and redundant endpoints have been eliminated in favor of clean RESTful controllers and service helpers.
+
+### 4. 🔒 Defensive Security & Redacted Structured Logging
+* **CSRF & Session Security**: Flask-WTF CSRF tokens are validated across all state-mutating requests with automated JavaScript meta injection. Sessions are regenerated upon login/logout to prevent session fixation.
+* **Structured & Sanitized Logging**: A custom `SanitizingLogFormatter` scrubs passwords, session secrets, API keys, webhook signatures, and payment details from application logs across stdout and file handlers.
+* **Defensive HTTP Headers**: Enforces `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, and strict cookie flags (`HttpOnly`, `SameSite=Lax`, `Secure` in production).
+
+### 5. 🩺 Production Observability & Health Monitoring
+* **Liveness & Readiness Probes**: `/healthz` and `/api/v1/health` provide real-time diagnostics on database connectivity, round-trip query latency, Redis cache availability, storage mode, and background queue status.
+* **Hosting Alignment**: Gracefully detects serverless environments (Vercel) vs persistent containers. Ephemeral local uploads are safely blocked (`DISABLE_FILE_UPLOADS`) in serverless demos with clean HTTP 400 feedback.
 
 ---
 
@@ -50,6 +56,9 @@ Ready-to-use accounts for immediate testing:
 | **Customer** | `demo_dailydrop@gmail.com` | `Demouser@123` | [`/login`](https://dailydrop17.vercel.app/login) |
 | **Admin** | `admin_dailydrop@gmail.com` | `Dailydrop@173` | [`/admin_login`](https://dailydrop17.vercel.app/admin_login) |
 
+> [!NOTE]
+> **Sandbox Credentials**: In demo environments, payments run in Razorpay Test Mode using sandbox credentials (`rzp_test_...`). No real money is charged, and test cards or simulated UPI IDs can be used. In a live production deployment, replace with production keys and set `RAZORPAY_WEBHOOK_SECRET`.
+
 ---
 
 ## 🛍️ What the Application Does
@@ -58,26 +67,27 @@ Ready-to-use accounts for immediate testing:
 * **Product Catalog**: Over 200+ daily grocery items organized into 10 practical categories (Fruits & Vegetables, Dairy & Breakfast, Snacks, Beverages, Household, etc.).
 * **Live Search & Autocomplete**: Instant client-side search to filter and view items on the fly without repeated page reloads.
 * **Cart & Wishlist**: Interactive cart management and wishlist persistence linked to user sessions (supporting both guest and authenticated states).
-* **Order Placement & Payments**: Seamless checkout supporting Cash on Delivery (COD) and Razorpay payment verification.
-* **Order Tracking**: Itemized order history with live status updates (`Processing` → `Shipped` → `Delivered`).
+* **Order Placement & Payments**: Checkout supporting Cash on Delivery (COD) with idempotency protection and Razorpay payment signature verification.
+* **Order Tracking**: Itemized order history with sequential user order numbers and live status updates (`Processing` → `Shipped` → `Delivered`).
 
 ### Admin Dashboard (`/admin_login`)
 * **Store Analytics**: Real-time overview of total revenue, order count, and registered users.
-* **Catalog Management**: Admin controls to adjust item prices, restock quantities, or toggle item availability.
-* **Order Fulfillment**: Workflow controls to advance and manage customer order lifecycles.
+* **Catalog Management**: Admin controls to adjust item prices, restock quantities, or toggle item availability with extension-validated image uploads.
+* **Order Fulfillment**: Workflow controls to advance customer order lifecycles with terminal status protection.
 
 ---
 
-## 🛠️ Technical Stack (Secondary Details)
+## 🛠️ Technical Stack
 
 * **Backend**: Python 3.10+, Flask (Application Factory, Blueprints, Jinja2)
 * **Architecture**: Service-Oriented Layer (`services/`), Repository Pattern
-* **Database**: PostgreSQL (Neon Serverless, Connection Pooling with `psycopg2`), SQLite (Local/CI)
-* **Caching**: Redis (Optional read-through catalog caching & atomic decrement helpers)
-* **Security & Auth**: Session Cookies, Bcrypt Password Hashing, Role-Based Route Guards (`@admin_required`)
+* **Database**: PostgreSQL (Neon Serverless, Connection Pooling with `psycopg2`), SQLite (Deterministic In-Memory Test Fixture)
+* **Migrations**: Custom versioned migration runner (`migrations/`) with `schema_migrations` audit tracking
+* **Caching & Queue**: Redis (Read-through catalog caching, atomic stock decrement helpers, background queue)
+* **Security & Auth**: Flask-WTF CSRF Tokens, Werkzeug Scrypt Password Hashing, Role-Based Route Guards (`@admin_required`), Defensive Security Headers
 * **Frontend**: HTML5, Vanilla CSS3, JavaScript (ES6+), Bootstrap 5
-* **Testing & CI**: Pytest (42 automated unit & integration tests), GitHub Actions CI
-* **Deployment**: Vercel Serverless WSGI
+* **Testing & CI**: Pytest (61 automated unit, integration, concurrency & security regression tests), GitHub Actions CI (matrix across Python 3.10, 3.11, 3.12), Flake8 Linting
+* **Deployment**: Vercel Serverless WSGI (demo storefront) / Docker & Procfile compatible (production worker PaaS)
 
 ---
 
@@ -85,37 +95,58 @@ Ready-to-use accounts for immediate testing:
 
 ```
 Daily-Drop/
-├── app.py                  # Application factory (create_app)
+├── app.py                  # Application factory (create_app), health routes & security headers
 ├── database.py             # Database connection pooling & schema execution
-├── config.py               # Central environment configuration
+├── config.py               # Central environment configuration & fail-fast validation
+├── worker.py               # Background transactional outbox worker
+├── Procfile                # Production process specification (web + background worker)
 ├── blueprints/             # Route controllers
-│   ├── auth.py             # User signup, login, and session handling
-│   ├── cart.py             # Cart operations & checkout endpoints
+│   ├── auth.py             # User signup, login, session clearance
+│   ├── cart.py             # Server-authoritative checkout & Razorpay webhooks
 │   ├── products.py         # Catalog views & search endpoints
-│   └── admin.py            # Admin dashboard & inventory controls
+│   ├── admin.py            # Admin dashboard, order fulfillment, upload controls
+│   └── main.py             # Public pages & health check endpoints (/healthz)
 ├── services/               # Core business logic layer
 │   ├── auth_service.py     # Password hashing & user validation
-│   ├── order_service.py    # Order creation, items normalization, stock updates
+│   ├── order_service.py    # Order creation, items normalization, FSM status transitions
 │   ├── product_service.py  # Catalog querying & admin updates
-│   ├── payment_service.py  # Razorpay order generation & signature verification
+│   ├── payment_service.py  # Authoritative price resolution & HMAC verification
+│   ├── idempotency_service.py # Redis idempotency tokens & user isolation
 │   └── redis_service.py    # Read-through cache & atomic stock decrement helpers
+├── migrations/             # Versioned SQL migrations & runner
+│   ├── 001_initial_schema.sql
+│   ├── 002_add_order_items_and_pending_orders.sql
+│   ├── 003_add_outbox_events_and_indexes.sql
+│   ├── 004_state_machine_and_inventory_checks.sql
+│   └── runner.py           # Idempotent migration runner (python -m migrations.runner)
 ├── static/                 # Stylesheets, UI icons, and product images
-├── templates/              # Jinja2 HTML templates
-└── tests/                  # 42 automated Pytest test suites
+├── templates/              # Jinja2 HTML templates with CSRF token meta tags
+└── tests/                  # 61 automated Pytest test suites (unit, integration, security)
 ```
 
 ---
 
-## 🧪 Automated Testing
+## 🧪 Reproducible Testing & Dependency Guide
 
-The project includes 42 automated unit and integration tests covering authentication, cart calculations, atomic checkout, admin controls, and payment verification:
+The project includes **61 automated tests** covering authentication, cart calculations, forged price rejection, unknown product blocking, atomic checkout, stock race conditions, payment signature verification, webhook idempotency, and order state machine validation.
 
+### One-Command Test Execution
 ```bash
-# Run the complete test suite locally
+# Option 1: Automated runner script (installs missing test deps if needed and runs pytest)
+chmod +x run_tests.sh && ./run_tests.sh
+
+# Option 2: Standard pytest in virtual environment
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
 pytest -v
 ```
 
-All 42 tests execute automatically in GitHub Actions CI across Python matrix environments on every commit.
+### 🛡️ Why DailyDrop Tests Run Deterministically Offline
+* **Zero External DB Dependency**: Neon PostgreSQL connection pooling is seamlessly redirected during tests to a shared, in-memory SQLite fixture with automatic query translation (including stripping PostgreSQL `FOR UPDATE` row locks).
+* **Zero External Redis Dependency**: A thread-safe `MockRedisClient` provides Lua script emulation, atomic stock decrement simulation, and catalog cache keys.
+* **Resilient Background Task Dispatch**: `TaskService` includes defensive fallbacks—tests verify clean task dispatch whether worker libraries (`rq`) are active or uninstalled.
+
+All 61 tests run completely offline with zero skips in ~2 seconds, and pass across Python 3.10, 3.11, and 3.12 in GitHub Actions CI.
 
 ---
 
@@ -131,24 +162,50 @@ python3 -m venv venv
 source venv/bin/activate
 # Windows: venv\Scripts\activate
 
-# 3. Install dependencies
+# 3. Install all dependencies (including worker & redis client)
 pip install -r requirements.txt
 
-# 4. Configure environment (Optional - defaults to local SQLite if omitted)
+# 4. Configure environment
+python3 -c "import secrets; print(secrets.token_hex(32))"
 cp .env.example .env
 
-# 5. Run local development server
+# 5. Run database migrations
+python -m migrations.runner
+
+# 6. Run local development server
 python app.py
 ```
 Open [http://localhost:5000](http://localhost:5000) in your browser.
 
 ---
 
+## 🌐 Architecture Breakdown: Live Demo vs. Full Production Infrastructure
+
+To provide a zero-idle-cost, interactive portfolio demo without requiring paid multi-service orchestration, DailyDrop is configured with graceful fallbacks. The table below clearly delineates what the live Vercel demo natively supports versus what requires dedicated production infrastructure:
+
+| Capability / Tier | 🌐 Live Demo (`dailydrop17.vercel.app`) | 🚀 Full Production Setup (Container PaaS / Microservices) |
+| :--- | :--- | :--- |
+| **Hosting Model** | **Vercel Serverless WSGI Functions** (Ephemeral, stateless compute) | **Persistent Container Platform / Kubernetes** (`gunicorn app:app -w 4 -k gthread`) |
+| **Relational Database** | **Neon Cloud PostgreSQL** (Serverless pooling with `psycopg2`) | **Neon PostgreSQL** or **AWS RDS PostgreSQL** |
+| **Catalog, Cart, Auth & Orders** | **Native**: Full 200+ product catalog, instant search, session cart, wishlist, and user auth | **Native** |
+| **Server-Authoritative Pricing** | **Native**: Client prices are recomputed against database catalog; forged prices rejected | **Native** |
+| **Payment Verification & FSM** | **Native**: Razorpay HMAC-SHA256 signature verification & finite state machine | **Native**: Live Razorpay webhook listener with replay idempotency |
+| **File Uploads (Product Images)** | **Pre-seeded static assets**: Write uploads disabled via `DISABLE_FILE_UPLOADS=true` with clean 400 error responses (serverless lambda disk is ephemeral & read-only) | **External Cloud Object Storage** (AWS S3, Cloudflare R2, or Google Cloud Storage) with presigned URLs for media persistence |
+| **Background Task Workers (`worker.py`)** | **Inline Synchronous Fallback**: Order confirmations & notifications execute in-request (serverless functions terminate immediately and cannot host daemons) | **Dedicated Worker Service**: Long-running background worker (`Procfile: worker: python worker.py`) on Render/Railway/ECS consuming from Redis & transactional outbox |
+| **Caching & Distributed Locks** | **In-Memory Thread-Safe Fallback**: Resilient fallback cache when external Redis is offline | **Managed Redis Cluster** (Upstash, AWS ElastiCache, or Redis Cloud) for sub-ms atomic Lua locking |
+
+### Why This Distinction Matters:
+1. **Serverless Filesystem Limits**: Vercel lambdas provide an ephemeral `/tmp` filesystem that wipes upon container teardown. DailyDrop defensively guards against broken image uploads in the demo via `DISABLE_FILE_UPLOADS` while supporting cloud object storage in production.
+2. **Background Worker Execution**: Serverless compute models freeze execution after the HTTP response is sent. In production, asynchronous background tasks (receipt emailing, PDF generation, low-stock threshold alerting) are decoupled into `worker.py` running as a dedicated PaaS worker.
+
+
+---
+
 ## 💡 Interview Defense Guide (30-Second Summary)
 
-> *"DailyDrop is a full-stack e-commerce web application built with Flask and PostgreSQL. I led a 4-person intern team to build it during my PyGenicArc internship.*  
+> *"DailyDrop is a full-stack quick-commerce application built with Flask and PostgreSQL. Rather than placing business logic inside route functions, I designed it with Flask Blueprints and a dedicated Service layer.*  
 >  
-> *Rather than putting SQL inside route functions, I architected it with Flask Blueprints and a dedicated Service layer. The key technical challenge was **data consistency**: when customers checkout, stock decrements run inside an atomic database transaction to prevent race conditions and overselling. The project has 42 automated Pytest tests, dual PostgreSQL/SQLite support, and is deployed live on Vercel."*
+> *The central engineering focus was **server-authoritative checkout and payment integrity**: cart prices are recalculated strictly against database records, inventory decrements happen atomically within a single transaction to prevent overselling, and payment webhooks use cryptographic HMAC validation with an order state machine. The application includes 61 automated Pytest tests, versioned database migrations, and health check observability endpoints."*
 
 ---
 

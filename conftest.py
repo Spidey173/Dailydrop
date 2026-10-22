@@ -9,9 +9,11 @@ import os
 import re
 import json
 import sqlite3
+import threading
 from typing import Any, Tuple, Optional, Dict, List
 from contextlib import contextmanager
 import pytest
+
 
 # Add root project directory to sys.path
 ROOT_DIR = os.path.abspath(os.path.dirname(__file__))
@@ -74,6 +76,8 @@ def translate_query(query: str) -> str:
     q = query
     # ILIKE -> LIKE
     q = re.sub(r'\bILIKE\b', 'LIKE', q, flags=re.IGNORECASE)
+    # Strip PostgreSQL FOR UPDATE lock clause for SQLite
+    q = re.sub(r'\s+FOR\s+UPDATE\b', '', q, flags=re.IGNORECASE)
     # SERIAL PRIMARY KEY -> INTEGER PRIMARY KEY AUTOINCREMENT
     q = re.sub(r'\bSERIAL\s+PRIMARY\s+KEY\b', 'INTEGER PRIMARY KEY AUTOINCREMENT', q, flags=re.IGNORECASE)
     # Strip PostgreSQL type casts (e.g., ::date, ::json, ::text)
@@ -85,38 +89,45 @@ def translate_query(query: str) -> str:
     return q
 
 
+_SQLITE_LOCK = threading.RLock()
+
+
 class SQLiteCursorWrapper:
     """Cursor wrapper delegating to sqlite3 with query translation and dict rows."""
     def __init__(self, raw_cursor):
         self._cursor = raw_cursor
 
     def execute(self, sql: str, params=None):
-        translated = translate_query(sql)
-        statements = [s.strip() for s in translated.split(';') if s.strip()]
-        if not statements:
-            return self
-        if len(statements) == 1:
-            if params is None:
-                self._cursor.execute(statements[0])
+        with _SQLITE_LOCK:
+            translated = translate_query(sql)
+            statements = [s.strip() for s in translated.split(';') if s.strip()]
+            if not statements:
+                return self
+            if len(statements) == 1:
+                if params is None:
+                    self._cursor.execute(statements[0])
+                else:
+                    self._cursor.execute(statements[0], params)
             else:
-                self._cursor.execute(statements[0], params)
-        else:
-            for stmt in statements:
-                try:
-                    self._cursor.execute(stmt)
-                except Exception:
-                    pass
-        return self
+                for stmt in statements:
+                    try:
+                        self._cursor.execute(stmt)
+                    except Exception:
+                        pass
+            return self
 
     def fetchone(self):
-        row = self._cursor.fetchone()
-        if row is None:
-            return None
-        return SQLiteDictRow(self._cursor, row)
+        with _SQLITE_LOCK:
+            row = self._cursor.fetchone()
+            if row is None:
+                return None
+            return SQLiteDictRow(self._cursor, row)
 
     def fetchall(self):
-        rows = self._cursor.fetchall()
-        return [SQLiteDictRow(self._cursor, r) for r in rows]
+        with _SQLITE_LOCK:
+            rows = self._cursor.fetchall()
+            return [SQLiteDictRow(self._cursor, r) for r in rows]
+
 
     def fetchmany(self, size=None):
         rows = self._cursor.fetchmany(size)
@@ -331,7 +342,28 @@ def _seed_test_database():
         except Exception as e:
             print(f"Warning: could not seed catalog products in SQLite: {e}")
 
+    # Seed specific catalog products referenced in integration tests
+    test_products = [
+        ('Organic Tomatoes', 3.99, 'Vegetables', 'Fresh', 50),
+        ('Whole Milk', 4.50, 'Dairy', 'Milk', 50),
+        ('Apple', 1.50, 'Fruits', 'Fresh', 50),
+        ('Organic Almonds 500g', 12.50, 'Grocery', 'Dry Fruits', 50),
+        ('Fresh Avocados 2pk', 6.00, 'Fruits', 'Fresh', 50),
+        ('Basmati Rice 5kg', 450.00, 'Grocery', 'Rice', 50),
+        ('Olive Oil 1L', 600.00, 'Grocery', 'Oils', 50),
+        ('Organic Apples 1kg', 120.00, 'Fruits', 'Apples', 50),
+        ('Tea', 50.00, 'Beverages', 'Tea', 50),
+        ('Brown Bread', 40.00, 'Bakery', 'Bread', 50),
+        ('Tamper Proof Oil', 400.00, 'Grocery', 'Oils', 50),
+    ]
+    for p_name, p_price, p_cat, p_sub, p_stk in test_products:
+        cur.execute('''
+            INSERT OR IGNORE INTO products (name, price, category, subcategory, image_path, description, stock)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''', (p_name, p_price, p_cat, p_sub, '/static/logo1.webp', 'Test catalog product', p_stk))
+
     _SHARED_SQLITE_CONN.commit()
+
 
 
 # Seed SQLite database immediately upon conftest load
@@ -383,3 +415,98 @@ def check_db_availability(request):
     Check DB availability: In-memory SQLite fixture is always active and available.
     """
     return
+
+
+# =============================================================================
+# In-Memory Redis Mock Fixture for 100% Deterministic, Offline Test Execution
+# =============================================================================
+class MockRedisClient:
+    """
+    In-memory Redis mock supporting string operations, TTLs, and atomic Lua scripts.
+    Eliminates external Redis daemon dependency during CI/CD and offline test suites.
+    """
+    def __init__(self):
+        self._store = {}
+        self._ttls = {}
+
+    def ping(self):
+        return True
+
+    def get(self, key):
+        return self._store.get(str(key))
+
+    def set(self, key, value, ex=None, nx=False):
+        key_str = str(key)
+        if nx and key_str in self._store:
+            return None
+        self._store[key_str] = str(value)
+        return True
+
+    def delete(self, *keys):
+        count = 0
+        for k in keys:
+            if str(k) in self._store:
+                del self._store[str(k)]
+                count += 1
+        return count
+
+    def keys(self, pattern='*'):
+        import fnmatch
+        return [k for k in self._store.keys() if fnmatch.fnmatch(k, pattern)]
+
+    def scan(self, cursor=0, match=None, count=10):
+        import fnmatch
+        matched = [k for k in self._store.keys() if (not match or fnmatch.fnmatch(k, match))]
+        return 0, matched
+
+    def register_script(self, script_str):
+        if 'decrby' in script_str:
+            def decr(keys, args):
+                k = str(keys[0])
+                qty = int(args[0])
+                if k not in self._store:
+                    return -1
+                cur = int(self._store[k])
+                if cur >= qty:
+                    self._store[k] = str(cur - qty)
+                    return 1
+                return 0
+            return decr
+        elif 'incrby' in script_str:
+            def incr(keys, args):
+                k = str(keys[0])
+                qty = int(args[0])
+                if k in self._store:
+                    self._store[k] = str(int(self._store[k]) + qty)
+                    return 1
+                return 0
+            return incr
+        return lambda keys, args: 1
+
+    def flushall(self):
+        self._store.clear()
+
+    def close(self):
+        pass
+
+
+from unittest.mock import MagicMock
+from services.redis_service import RedisService, _LUA_DECREMENT_STOCK, _LUA_ROLLBACK_STOCK
+from services.task_service import TaskService
+
+_MOCK_REDIS = MockRedisClient()
+RedisService._client = _MOCK_REDIS
+RedisService._raw_client = _MOCK_REDIS
+RedisService._decr_script = _MOCK_REDIS.register_script(_LUA_DECREMENT_STOCK)
+RedisService._rollback_script = _MOCK_REDIS.register_script(_LUA_ROLLBACK_STOCK)
+RedisService.get_client = classmethod(lambda cls: _MOCK_REDIS)
+RedisService.get_raw_client = classmethod(lambda cls: _MOCK_REDIS)
+RedisService.is_available = classmethod(lambda cls: True)
+
+# Mock TaskService queue for offline deterministic task dispatch
+_MOCK_JOB = MagicMock()
+_MOCK_JOB.id = "mock_job_test_7777"
+_MOCK_RQ_QUEUE = MagicMock()
+_MOCK_RQ_QUEUE.enqueue.return_value = _MOCK_JOB
+TaskService.get_queue = classmethod(lambda cls: _MOCK_RQ_QUEUE)
+

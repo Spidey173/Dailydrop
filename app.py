@@ -10,19 +10,19 @@ import json
 from typing import Tuple, Optional
 from flask import Flask, render_template, request, redirect, url_for, flash, session
 from flask_wtf.csrf import CSRFError
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 
 from config import config_dict, Config
 from database import init_database, DatabaseError
 from extensions import csrf, limiter
 from blueprints import register_blueprints
+from utils import configure_structured_logging
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
+# Configure sanitized structured logging
+configure_structured_logging()
 logger = logging.getLogger(__name__)
+
 
 
 def create_app(config_name: Optional[str] = None) -> Flask:
@@ -31,8 +31,15 @@ def create_app(config_name: Optional[str] = None) -> Flask:
     """
     app = Flask(__name__)
 
+    # Mount ProxyFix to properly handle X-Forwarded-Proto, X-Forwarded-For behind reverse proxies (Vercel)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+
     env = config_name or os.getenv('FLASK_ENV', 'development')
-    app.config.from_object(config_dict.get(env, config_dict['default']))
+    config_cls = config_dict.get(env, config_dict['default'])
+    app.config.from_object(config_cls)
+
+    # Validate configuration (fails fast in production if required secrets/configs are missing)
+    config_cls.validate_config(env)
 
     # Initialize extensions
     csrf.init_app(app)
@@ -72,6 +79,12 @@ def create_app(config_name: Optional[str] = None) -> Flask:
     def handle_csrf_error(error):
         """Handle CSRF expiration without crashing with raw 400 Bad Request."""
         logger.warning(f"CSRF error handled: {error.description}")
+        if request.is_json or request.path.startswith('/api/') or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return {
+                "success": False,
+                "message": "Security token expired or invalid. Please refresh the page and try again.",
+                "error": "CSRF validation failed. Please refresh the page and try again."
+            }, 400
         flash("Your form session expired. Please try logging in again.", "error")
         return redirect(request.referrer or url_for('auth.login'))
 
@@ -83,12 +96,18 @@ def create_app(config_name: Optional[str] = None) -> Flask:
         return redirect(request.referrer or url_for('auth.login'))
 
     @app.after_request
-    def set_auth_cookie(response):
-        """Synchronize client-side cookie with session state for frontend cart."""
+    def set_security_headers_and_auth_cookie(response):
+        """Synchronize client-side cookie with session state and apply defensive security headers."""
         if 'user_id' in session:
             response.set_cookie('is_logged_in', 'true', samesite='Lax', path='/')
         else:
             response.set_cookie('is_logged_in', 'false', samesite='Lax', path='/')
+
+        # Defensive HTTP Security Headers
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['X-Frame-Options'] = 'SAMEORIGIN'
+        response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+        response.headers['X-XSS-Protection'] = '1; mode=block'
         return response
 
     @app.context_processor
@@ -116,7 +135,11 @@ def create_app(config_name: Optional[str] = None) -> Flask:
 
 
 # Default app instance for WSGI / CLI execution
-app = create_app()
+try:
+    app = create_app()
+except Exception as _app_err:
+    logger.warning(f"Default app initialization deferred: {_app_err}")
+    app = None
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', os.environ.get('FLASK_RUN_PORT', 5000)))
