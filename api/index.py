@@ -10,10 +10,7 @@ if project_root not in sys.path:
 from flask import Flask, render_template_string, jsonify
 
 def _init_serverless_app():
-    # If not explicitly configured in Vercel project settings, provide live demo cloud DB & secure key
-    if not os.getenv('DATABASE_URL'):
-        os.environ['DATABASE_URL'] = 'REDACTED'
-    
+    # Secure serverless initialization: DATABASE_URL is injected via Vercel Environment Variables
     current_key = os.getenv('SECRET_KEY', '')
     if not current_key or len(current_key) < 16:
         os.environ['SECRET_KEY'] = 'REDACTED'
