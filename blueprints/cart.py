@@ -1,8 +1,9 @@
+from services.currency_service import CurrencyService
 """
 Cart and checkout blueprint managing shopping cart, payment, order placement, and history.
 """
 import time
-from typing import Tuple, Dict, Any
+from typing import Tuple, Any
 import logging
 from flask import Blueprint, render_template, request, redirect, url_for, session, flash, jsonify
 from config import Config
@@ -75,7 +76,7 @@ def api_create_order() -> Tuple[Any, int]:
             return jsonify({'success': False, 'error': 'Amount too small', 'message': 'Amount must be at least 100 paise'}), 400
 
         receipt = data.get('receipt', f"rcpt_{int(time.time())}")
-        subtotal = round(amount_in_paise / 100.0, 2)
+        subtotal = float(CurrencyService.from_paise(amount_in_paise))
         fee = 0.0
         final_total = subtotal
 
@@ -85,7 +86,7 @@ def api_create_order() -> Tuple[Any, int]:
         if not valid:
             return jsonify({'success': False, 'error': err_msg, 'message': err_msg}), 400
 
-        amount_in_paise = int(round(final_total * 100))
+        amount_in_paise = CurrencyService.to_paise(final_total)
         if amount_in_paise < 100:
             return jsonify({'success': False, 'error': 'Amount too small', 'message': 'Amount must be at least 100 paise'}), 400
 
@@ -391,17 +392,14 @@ def api_razorpay_webhook() -> Tuple[Any, int]:
                         ord_id = existing_order['order_id'] if isinstance(existing_order, dict) else existing_order[0]
                         # Safe transition: only mark Paid if not already past in lifecycle
                         cursor.execute("UPDATE orders SET status = 'Paid' WHERE order_id = %s AND status IN ('Processing', 'Created')", (ord_id,))
-                        try:
-                            from services.outbox_service import OutboxService
-                            OutboxService.record_event(
-                                cursor=cursor,
-                                event_type='PAYMENT_CONFIRMED',
-                                aggregate_type='order',
-                                aggregate_id=ord_id,
-                                payload={'order_id': ord_id, 'payment_id': rzp_payment_id, 'event': event_type}
-                            )
-                        except Exception:
-                            pass
+                        from services.outbox_service import OutboxService
+                        OutboxService.record_event(
+                            cursor=cursor,
+                            event_type='PAYMENT_CONFIRMED',
+                            aggregate_type='order',
+                            aggregate_id=ord_id,
+                            payload={'order_id': ord_id, 'payment_id': rzp_payment_id, 'event': event_type}
+                        )
                         if rzp_order_id:
                             delete_pending_order(rzp_order_id)
                         logger.info(f"Webhook: Order #{ord_id} already exists. Idempotently acknowledged.")
@@ -531,6 +529,28 @@ def orders() -> str:
     """Display user's order history."""
     user_orders = OrderService.get_user_orders(session['user_id'])
     return render_template('orders.html', orders=user_orders)
+
+
+@cart_bp.route('/api/v1/orders/<int:order_id>/status', methods=['GET', 'POST'], endpoint='api_order_status')
+@require_login
+def api_order_status(order_id: int):
+    """Return live 10-minute fulfillment status and auto-sync delivered state."""
+    user_id = session.get('user_id')
+    order = OrderService.get_order_by_id(order_id)
+    if not order or order.get('user_id') != user_id:
+        return jsonify({'success': False, 'message': 'Order not found'}), 404
+
+    tracking = OrderService.get_delivery_tracking(order.get('order_date'), order.get('status'), order_id=order_id)
+    if tracking.get('is_delivered') and order.get('status') not in ('Delivered', 'Cancelled'):
+        OrderService.update_status(order_id, 'Delivered')
+        order['status'] = 'Delivered'
+
+    return jsonify({
+        'success': True,
+        'order_id': order_id,
+        'status': order.get('status'),
+        'tracking': tracking
+    }), 200
 
 
 # ==================== Wishlist Routes ====================
