@@ -19,6 +19,7 @@
 
   <!-- Razorpay Checkout SDK -->
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script src="{{ url_for('static', filename='js/cart-helpers.js') }}"></script>
 
   <style>
     body {
@@ -356,6 +357,57 @@
         order: -1;
       }
     }
+
+    @media (max-width: 768px) {
+      .checkout-page {
+        margin: 16px auto 40px;
+        padding: 0 12px;
+      }
+      .checkout-header {
+        font-size: 1.6rem;
+        margin-bottom: 16px;
+      }
+      .checkout-form-card,
+      .order-summary-card {
+        padding: 16px;
+        border-radius: 14px;
+      }
+      .checkout-section-title {
+        font-size: 1.15rem;
+        margin-bottom: 16px;
+      }
+      .form-input {
+        font-size: 16px !important;
+        padding: 12px 14px;
+        border-radius: 10px;
+      }
+      .cod-card {
+        padding: 14px 16px;
+        gap: 12px;
+        margin: 18px 0;
+      }
+      .cod-icon-wrapper {
+        width: 42px;
+        height: 42px;
+        font-size: 1.2rem;
+      }
+      .payment-methods-grid {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+      .payment-method-card {
+        padding: 14px;
+      }
+      .confirm-btn {
+        padding: 14px;
+        font-size: 1rem;
+      }
+      .order-item img {
+        width: 48px;
+        height: 48px;
+        margin-right: 12px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -366,6 +418,20 @@
           <a href="{{ url_for('index') }}" class="logo">
               <i class="fas fa-shopping-basket"></i> Daily<span>Drop</span>
           </a>
+
+          <div class="search-bar">
+              <input type="text" id="searchInput" placeholder="Search groceries..." autocomplete="off" />
+          </div>
+
+          <!-- Mobile Hamburger Menu ("The Three -") -->
+          <div class="mobile-header-controls" id="mobileHeaderControls">
+              <button class="mobile-hamburger-btn" id="mobileHamburgerBtn" aria-label="Open Navigation Menu" type="button">
+                  <span class="bar"></span>
+                  <span class="bar"></span>
+                  <span class="bar"></span>
+              </button>
+          </div>
+
           <div class="nav-actions">
               {% if 'user_id' in session %}
 <a href="{{ url_for('orders') }}" class="login-btn-outline"><i class="fas fa-box"></i> My Orders</a>

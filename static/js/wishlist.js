@@ -34,12 +34,22 @@ function updateWishlistNavbarBadge(count) {
     void badge.offsetWidth; // Trigger reflow
     badge.classList.add('badge-pop');
   }
+  const mobileBadge = document.getElementById('mobile-nav-wishlist-badge');
+  if (mobileBadge) {
+    mobileBadge.textContent = count;
+    mobileBadge.style.display = count > 0 ? 'flex' : 'none';
+  }
+  const drawerBadge = document.getElementById('drawer-wishlist-badge');
+  if (drawerBadge) {
+    drawerBadge.textContent = count;
+    drawerBadge.style.display = count > 0 ? 'inline-block' : 'none';
+  }
 }
 
 // Update all heart buttons on the page
 function updateWishlistHeartButtons() {
-  document.querySelectorAll('.wishlist-heart-btn').forEach(btn => {
-    const pid = Number(btn.getAttribute('data-product-id'));
+  document.querySelectorAll('.wishlist-heart-btn, .quick-wish-btn').forEach(btn => {
+    const pid = Number(btn.getAttribute('data-product-id')) || Number(btn.closest('[data-product-id]')?.getAttribute('data-product-id'));
     if (!pid) return;
     const isSaved = window.wishlistProductIds.has(pid);
     btn.classList.toggle('active', isSaved);
@@ -51,11 +61,14 @@ function updateWishlistHeartButtons() {
 }
 
 // Toggle wishlist item
-async function toggleWishlist(productId, evtOrEl) {
+async function toggleWishlist(productId, evtOrEl, productName) {
   if (evtOrEl && typeof evtOrEl.stopPropagation === 'function') {
     evtOrEl.stopPropagation();
     evtOrEl.preventDefault();
   }
+
+  const targetEl = (evtOrEl && evtOrEl.target) ? evtOrEl.target : (evtOrEl instanceof HTMLElement ? evtOrEl : null);
+  const title = productName || targetEl?.closest?.('[data-title]')?.getAttribute('data-title') || '';
 
   // Check login
   if (typeof isUserLoggedIn === 'function' && !isUserLoggedIn()) {
@@ -99,7 +112,10 @@ async function toggleWishlist(productId, evtOrEl) {
       }
       updateWishlistNavbarBadge(data.count !== undefined ? data.count : window.wishlistProductIds.size);
       updateWishlistHeartButtons();
-      showWishlistToast(data.message || (data.in_wishlist ? 'Saved to Wishlist' : 'Removed from Wishlist'), data.in_wishlist);
+      const toastMsg = data.in_wishlist
+        ? (title ? `Saved "${title}" to Wishlist!` : 'Saved to Wishlist!')
+        : (title ? `Removed "${title}" from Wishlist` : 'Removed from Wishlist');
+      showWishlistToast(toastMsg, data.in_wishlist);
     } else {
       // Revert on error
       if (isCurrentlySaved) window.wishlistProductIds.add(pid);
@@ -177,7 +193,21 @@ async function removeFromWishlistPage(productId, buttonEl) {
 function moveToCartFromWishlist(name, price, image, pid, btnEl) {
   if (typeof addToCart === 'function') {
     addToCart(name, price, image, btnEl);
-    showWishlistToast(`Added "${name}" to cart!`, true);
+  }
+  if (btnEl) {
+    const originalText = btnEl.innerHTML;
+    btnEl.innerHTML = '<i class="fas fa-check"></i> Added to Cart';
+    btnEl.style.background = '#10B981';
+    btnEl.style.borderColor = '#10B981';
+    btnEl.style.color = '#ffffff';
+    btnEl.disabled = true;
+    setTimeout(() => {
+      btnEl.innerHTML = '<i class="fas fa-plus"></i> Add More';
+      btnEl.style.background = '';
+      btnEl.style.borderColor = '';
+      btnEl.style.color = '';
+      btnEl.disabled = false;
+    }, 1800);
   }
 }
 

@@ -11,6 +11,9 @@
     if (!searchInputs || searchInputs.length === 0) return;
 
     searchInputs.forEach(input => {
+      if (input.dataset.liveBound) return;
+      input.dataset.liveBound = 'true';
+
       const searchBar = input.closest('.search-bar');
       if (!searchBar) return;
 
@@ -22,9 +25,33 @@
         searchBar.appendChild(dropdown);
       }
 
+      // Quick 1-tap clear button for mobile and desktop
+      let clearBtn = searchBar.querySelector('.search-clear-btn');
+      if (!clearBtn) {
+        clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = 'search-clear-btn';
+        clearBtn.setAttribute('aria-label', 'Clear search');
+        clearBtn.innerHTML = '<i class="fas fa-times"></i>';
+        searchBar.appendChild(clearBtn);
+
+        clearBtn.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          input.value = '';
+          clearBtn.classList.remove('visible');
+          closeDropdown(dropdown);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.focus();
+        });
+      }
+
       // Input listener with debounce
       input.addEventListener('input', function () {
         const query = this.value.trim();
+        if (clearBtn) {
+          clearBtn.classList.toggle('visible', this.value.length > 0);
+        }
         clearTimeout(searchDebounceTimer);
 
         if (query.length === 0) {
@@ -39,6 +66,23 @@
 
       // Keyboard navigation (Arrow Up, Arrow Down, Enter, Escape)
       input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          if (dropdown.classList.contains('show') && activeSelectedIndex >= 0) {
+            const items = dropdown.querySelectorAll('.search-suggestion-item');
+            if (items[activeSelectedIndex]) {
+              e.preventDefault();
+              items[activeSelectedIndex].click();
+              return;
+            }
+          }
+          const query = this.value.trim();
+          if (query && !document.getElementById('search-results-grid')) {
+            e.preventDefault();
+            window.location.href = `/vegetables?q=${encodeURIComponent(query)}`;
+          }
+          return;
+        }
+
         if (!dropdown.classList.contains('show')) return;
 
         const items = dropdown.querySelectorAll('.search-suggestion-item');
@@ -52,11 +96,6 @@
           e.preventDefault();
           activeSelectedIndex = (activeSelectedIndex - 1 + items.length) % items.length;
           updateSelectedSuggestion(items, activeSelectedIndex);
-        } else if (e.key === 'Enter') {
-          if (activeSelectedIndex >= 0 && activeSelectedIndex < items.length) {
-            e.preventDefault();
-            items[activeSelectedIndex].click();
-          }
         } else if (e.key === 'Escape') {
           closeDropdown(dropdown);
         }
@@ -66,6 +105,9 @@
       input.addEventListener('focus', function () {
         if (this.value.trim().length > 0 && dropdown.children.length > 0) {
           dropdown.classList.add('show');
+        }
+        if (clearBtn) {
+          clearBtn.classList.toggle('visible', this.value.length > 0);
         }
       });
     });
@@ -161,11 +203,11 @@
       const highlightedName = highlightMatch(item.name || item.title || '', query);
       const categoryLabel = item.category || 'Grocery';
       const priceVal = Number(item.price || 0).toFixed(2);
-      const imageSrc = item.image_path || item.image || '/static/logo.webp';
-      const cleanName = (item.name || item.title || '').replace(/'/g, "\\'");
+      const prodTitle = item.name || item.title || 'Product';
+      const cleanName = escapeHtml(prodTitle);
 
       itemEl.innerHTML = `
-        <img src="${imageSrc}" alt="${escapeHtml(item.name || '')}" class="suggestion-thumb" onerror="this.src='/static/logo.webp'" />
+        <img src="${imageSrc}" alt="${cleanName}" class="suggestion-thumb" onerror="this.src='/static/logo.webp'" />
         <div class="suggestion-info">
           <div class="suggestion-title">${highlightedName}</div>
           <div class="suggestion-meta">
@@ -173,15 +215,25 @@
             <span class="suggestion-price">Rs. ${priceVal}</span>
           </div>
         </div>
-        <button type="button" class="suggestion-quick-add" title="Add to Cart" onclick="event.stopPropagation(); if (typeof addToCart === 'function') { addToCart('${cleanName}', ${priceVal}, '${imageSrc}', this); }">
+        <button type="button" class="suggestion-quick-add" title="Add to Cart">
           <i class="fas fa-plus"></i> Add
         </button>
       `;
 
+      const addBtn = itemEl.querySelector('.suggestion-quick-add');
+      if (addBtn) {
+        addBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (typeof addToCart === 'function') {
+            addToCart(prodTitle, priceVal, imageSrc, addBtn);
+          }
+        });
+      }
+
       // Click to open details or perform page search
       itemEl.addEventListener('click', function () {
         if (typeof showDetails === 'function') {
-          showDetails(item.name || item.title, `Rs.${priceVal}`, imageSrc);
+          showDetails(prodTitle, `Rs.${priceVal}`, imageSrc);
           const modal = document.getElementById('productModal');
           if (modal && window.bootstrap) {
             new bootstrap.Modal(modal).show();
@@ -222,4 +274,5 @@
 
   // Initialize on DOM ready
   document.addEventListener('DOMContentLoaded', initLiveSearch);
+  window.initLiveSearch = initLiveSearch;
 })();

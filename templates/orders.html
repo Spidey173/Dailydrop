@@ -494,6 +494,19 @@
     }
     
     @media (max-width: 768px) {
+      .orders-page {
+        margin: 16px auto 40px;
+        padding: 0 12px;
+      }
+      .orders-header {
+        font-size: 1.6rem;
+        margin-bottom: 16px;
+      }
+      .order-card {
+        padding: 16px 14px;
+        margin-bottom: 20px;
+        border-radius: 14px;
+      }
       .order-card-header {
         flex-direction: column;
         align-items: flex-start;
@@ -507,7 +520,7 @@
         max-width: 100%;
       }
       .order-tracker-container {
-        padding: 16px 14px;
+        padding: 14px 10px;
       }
       .tracker-header {
         flex-direction: column;
@@ -515,23 +528,45 @@
         gap: 10px;
       }
       .step-node {
-        width: 36px;
-        height: 36px;
-        font-size: 0.9rem;
+        width: 32px;
+        height: 32px;
+        font-size: 0.82rem;
       }
       .progress-bar-line {
-        top: 30px;
+        top: 26px;
       }
       .step-title {
-        font-size: 0.74rem;
+        font-size: 0.7rem;
+        word-break: break-word;
+        text-align: center;
+        line-height: 1.15;
       }
       .step-time {
-        font-size: 0.65rem;
+        font-size: 0.62rem;
+      }
+      .product-row {
+        padding: 10px 12px;
+        gap: 12px;
+      }
+      .product-row img {
+        width: 44px;
+        height: 44px;
+      }
+      .empty-orders-card {
+        padding: 30px 16px;
+        margin: 20px auto;
+      }
+      .empty-orders-card h3 {
+        font-size: 1.5rem;
+      }
+      .empty-orders-card p {
+        font-size: 0.92rem;
       }
     }
   </style>
-  <script src="{{ url_for('static', filename='js/wishlist.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/live-search.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/wishlist.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/cart-helpers.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/live-search.js') }}" defer></script>
 </head>
 <body>
 
@@ -541,6 +576,20 @@
           <a href="{{ url_for('index') }}" class="logo">
               <i class="fas fa-shopping-basket"></i> Daily<span>Drop</span>
           </a>
+
+          <div class="search-bar">
+              <input type="text" id="searchInput" placeholder="Search groceries..." autocomplete="off" />
+          </div>
+
+          <!-- Mobile Hamburger Menu ("The Three -") -->
+          <div class="mobile-header-controls" id="mobileHeaderControls">
+              <button class="mobile-hamburger-btn" id="mobileHamburgerBtn" aria-label="Open Navigation Menu" type="button">
+                  <span class="bar"></span>
+                  <span class="bar"></span>
+                  <span class="bar"></span>
+              </button>
+          </div>
+
           <div class="nav-actions">
               {% if 'user_id' in session %}
                   <a href="{{ url_for('orders') }}" class="login-btn-outline active"><i class="fas fa-box"></i> My Orders</a>
@@ -716,9 +765,15 @@
 
     function updateCartCount() {
         const cart = JSON.parse(localStorage.getItem('cart')) || [];
-        const count = cart.reduce((total, item) => total + item.quantity, 0);
+        const count = cart.reduce((total, item) => total + (item.quantity || 1), 0);
         const countEl = document.getElementById('cart-count');
         if (countEl) countEl.textContent = count;
+        const topBadge = document.getElementById('mobile-top-cart-badge');
+        if (topBadge) { topBadge.textContent = count; topBadge.style.display = count > 0 ? 'flex' : 'none'; }
+        const drawerBadge = document.getElementById('drawer-cart-badge');
+        if (drawerBadge) { drawerBadge.textContent = count; drawerBadge.style.display = count > 0 ? 'inline-block' : 'none'; }
+        const navBadge = document.getElementById('mobile-nav-cart-badge');
+        if (navBadge) { navBadge.textContent = count; navBadge.style.display = count > 0 ? 'flex' : 'none'; }
     }
 
     function initDeliveryTrackers() {

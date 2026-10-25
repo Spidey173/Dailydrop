@@ -2,7 +2,7 @@
 Products blueprint handling catalog listings, categories, and product query APIs.
 """
 import logging
-from flask import Blueprint, render_template, request, jsonify
+from flask import Blueprint, render_template, request, jsonify, redirect, url_for
 from services.product_service import ProductService
 
 logger = logging.getLogger(__name__)
@@ -13,31 +13,36 @@ products_bp = Blueprint('products', __name__)
 CATEGORY_DEFINITIONS = {
     'vegetables': {
         'slug': 'vegetables',
-        'title': 'Vegetables and Fruits',
+        'title': 'Vegetables & Fruits',
         'heading': 'Vegetables & Fruits',
         'db_name': 'Fruits & Vegetables',
-        'placeholder': 'Search vegetables & fruits...',
+        'placeholder': 'Search in Vegetables & Fruits...',
         'subcategories': [
-            {'slug': 'all', 'name': 'All Products'},
-            {'slug': 'vegetables', 'name': 'Vegetables'},
-            {'slug': 'fruits', 'name': 'Fruits'},
-            {'slug': 'exotics', 'name': 'Exotics'},
-            {'slug': 'leafy', 'name': 'Leafy Greens'},
-            {'slug': 'melons', 'name': 'Melons'},
+            {'slug': 'all', 'name': 'All', 'icon': '🧺'},
+            {'slug': 'vegetables', 'name': 'Fresh Vegetables', 'icon': '🥕'},
+            {'slug': 'fruits', 'name': 'Fresh Fruits', 'icon': '🍎'},
+            {'slug': 'exotics', 'name': 'Exotics', 'icon': '🫐'},
+            {'slug': 'coriander', 'name': 'Coriander & Others', 'icon': '🌿'},
+            {'slug': 'sprouts', 'name': 'Freshly Cut & Sprouts', 'icon': '🥗'},
+            {'slug': 'flowers', 'name': 'Flowers & Leaves', 'icon': '🌸'},
+            {'slug': 'seasonal', 'name': 'Seasonal', 'icon': '🥭'},
+            {'slug': 'frozen', 'name': 'Frozen Veg', 'icon': '🧊'},
         ]
     },
     'grocery': {
         'slug': 'grocery',
-        'title': 'Premium Grocery Shop',
-        'heading': 'Premium Grocery Shop',
+        'title': 'Premium Grocery',
+        'heading': 'Premium Grocery',
         'db_name': 'Grocery',
         'placeholder': 'Search groceries...',
         'subcategories': [
-            {'slug': 'all', 'name': 'All Products'},
-            {'slug': 'atta', 'name': 'Atta'},
-            {'slug': 'toor chana', 'name': 'Toor and chana'},
-            {'slug': 'besan maida powder', 'name': 'Besan and Maida'},
-            {'slug': 'rice', 'name': 'Rice'},
+            {'slug': 'all', 'name': 'All', 'icon': '🛒'},
+            {'slug': 'atta', 'name': 'Atta & Flours', 'icon': '🌾'},
+            {'slug': 'dals', 'name': 'Dals & Pulses', 'icon': '🫘'},
+            {'slug': 'rice', 'name': 'Rice & Grains', 'icon': '🍚'},
+            {'slug': 'spices', 'name': 'Spices & Masalas', 'icon': '🌶️'},
+            {'slug': 'salt', 'name': 'Salt & Sugar', 'icon': '🧂'},
+            {'slug': 'besan maida powder', 'name': 'Besan & Maida', 'icon': '🥞'},
         ]
     },
     'baby_care': {
@@ -47,39 +52,38 @@ CATEGORY_DEFINITIONS = {
         'db_name': 'Baby Care',
         'placeholder': 'Search baby care...',
         'subcategories': [
-            {'slug': 'all', 'name': 'All Products'},
-            {'slug': 'daipers', 'name': 'Diapers'},
-            {'slug': 'baby food', 'name': 'Baby Food'},
-            {'slug': 'hair care', 'name': 'Hair Care'},
-            {'slug': 'hygiene', 'name': 'Hygiene'},
+            {'slug': 'all', 'name': 'All', 'icon': '👶'},
+            {'slug': 'daipers', 'name': 'Diapers & Wipes', 'icon': '🧷'},
+            {'slug': 'baby food', 'name': 'Baby Food', 'icon': '🍼'},
+            {'slug': 'hygiene', 'name': 'Baby Hygiene', 'icon': '🧴'},
         ]
     },
     'beverages': {
         'slug': 'beverages',
-        'title': 'Beverages',
-        'heading': 'Beverages',
+        'title': 'Beverages & Drinks',
+        'heading': 'Beverages & Drinks',
         'db_name': 'Beverages',
         'placeholder': 'Search beverages...',
         'subcategories': [
-            {'slug': 'all', 'name': 'All Beverages'},
-            {'slug': 'soft drinks', 'name': 'Soft Drinks'},
-            {'slug': 'lassi', 'name': 'Lassi'},
-            {'slug': 'dairy', 'name': 'Dairy Drinks'},
-            {'slug': 'energy bars', 'name': 'Energy Drinks'},
+            {'slug': 'all', 'name': 'All', 'icon': '🥤'},
+            {'slug': 'soft drinks', 'name': 'Soft Drinks', 'icon': '🥫'},
+            {'slug': 'lassi', 'name': 'Lassi & Yogurt', 'icon': '🥛'},
+            {'slug': 'dairy', 'name': 'Dairy Drinks', 'icon': '🧋'},
+            {'slug': 'energy bars', 'name': 'Juices & Energy', 'icon': '🧃'},
         ]
     },
     'dairy_breakfast': {
         'slug': 'dairy_breakfast',
-        'title': 'Dairy and Breakfast',
+        'title': 'Dairy & Breakfast',
         'heading': 'Dairy & Breakfast',
         'db_name': 'Dairy & Breakfast',
         'placeholder': 'Search dairy & breakfast...',
         'subcategories': [
-            {'slug': 'all', 'name': 'All Products'},
-            {'slug': 'milk', 'name': 'Milk'},
-            {'slug': 'dairy', 'name': 'Dairy'},
-            {'slug': 'breakfast', 'name': 'Breakfast'},
-            {'slug': 'chocos', 'name': 'Chocos'},
+            {'slug': 'all', 'name': 'All', 'icon': '🥛'},
+            {'slug': 'milk', 'name': 'Milk', 'icon': '🍶'},
+            {'slug': 'dairy', 'name': 'Dairy & Butter', 'icon': '🧈'},
+            {'slug': 'breakfast', 'name': 'Bread & Breakfast', 'icon': '🍞'},
+            {'slug': 'chocos', 'name': 'Cereals & Chocos', 'icon': '🥣'},
         ]
     },
     'frozen_foods': {
@@ -89,21 +93,21 @@ CATEGORY_DEFINITIONS = {
         'db_name': 'Frozen Foods',
         'placeholder': 'Search frozen foods...',
         'subcategories': [
-            {'slug': 'all', 'name': 'All Frozen Foods'},
-            {'slug': 'ice cream', 'name': 'Ice Cream & Desserts'},
+            {'slug': 'all', 'name': 'All', 'icon': '❄️'},
+            {'slug': 'ice cream', 'name': 'Ice Cream & Desserts', 'icon': '🍨'},
         ]
     },
     'home_kitchen': {
         'slug': 'home_kitchen',
-        'title': 'Home and Kitchen',
+        'title': 'Home & Kitchen',
         'heading': 'Home & Kitchen',
         'db_name': 'Home & Kitchen',
         'placeholder': 'Search home & kitchen...',
         'subcategories': [
-            {'slug': 'all', 'name': 'All Products'},
-            {'slug': 'pooja needs', 'name': 'Pooja Needs'},
-            {'slug': 'dainning needs', 'name': 'Dainning Needs'},
-            {'slug': 'kitchen', 'name': 'Kitchen'},
+            {'slug': 'all', 'name': 'All', 'icon': '🍳'},
+            {'slug': 'kitchen', 'name': 'Kitchen Tools', 'icon': '🔪'},
+            {'slug': 'dainning needs', 'name': 'Dining Essentials', 'icon': '🍽️'},
+            {'slug': 'pooja needs', 'name': 'Pooja Needs', 'icon': '🪔'},
         ]
     },
     'household_items': {
@@ -113,11 +117,9 @@ CATEGORY_DEFINITIONS = {
         'db_name': 'Household',
         'placeholder': 'Search household items...',
         'subcategories': [
-            {'slug': 'all', 'name': 'All Products'},
-            {'slug': 'freshners', 'name': 'Freshners'},
-            {'slug': 'toilet cleaner', 'name': 'Toilet Cleaner'},
-            {'slug': 'cleaning tools', 'name': 'Cleaning Tools'},
-            {'slug': 'bathroom essential', 'name': 'Bathroom Essential'},
+            {'slug': 'all', 'name': 'All', 'icon': '🏠'},
+            {'slug': 'freshners', 'name': 'Fresheners & Air Care', 'icon': '💐'},
+            {'slug': 'cleaning tools', 'name': 'Cleaning & Detergents', 'icon': '🧹'},
         ]
     },
     'personal_care': {
@@ -127,27 +129,25 @@ CATEGORY_DEFINITIONS = {
         'db_name': 'Personal Care',
         'placeholder': 'Search personal care...',
         'subcategories': [
-            {'slug': 'all', 'name': 'All Products'},
-            {'slug': 'Facewash', 'name': 'Facewash'},
-            {'slug': 'Femine care', 'name': 'Feminine Care'},
-            {'slug': 'Hair Care', 'name': 'Hair Care'},
-            {'slug': 'Sunscreen', 'name': 'Sunscreen'},
-            {'slug': 'Deodrant', 'name': 'Deodorant'},
-            {'slug': 'personal care', 'name': 'Daily Grooming'},
+            {'slug': 'all', 'name': 'All', 'icon': '🧼'},
+            {'slug': 'facewash', 'name': 'Facewash', 'icon': '🫧'},
+            {'slug': 'hair care', 'name': 'Hair Care', 'icon': '🧴'},
+            {'slug': 'sunscreen', 'name': 'Sunscreen', 'icon': '☀️'},
+            {'slug': 'deodrant', 'name': 'Deodorant', 'icon': '🌸'},
+            {'slug': 'femine care', 'name': 'Feminine Care', 'icon': '💖'},
+            {'slug': 'personal care', 'name': 'Daily Grooming', 'icon': '🪒'},
         ]
     },
     'snacks': {
         'slug': 'snacks',
-        'title': 'Snacks',
-        'heading': 'Snacks',
+        'title': 'Snacks & Munchies',
+        'heading': 'Snacks & Munchies',
         'db_name': 'Snacks',
         'placeholder': 'Search snacks...',
         'subcategories': [
-            {'slug': 'all', 'name': 'All Products'},
-            {'slug': 'soft drinks', 'name': 'Soft Drinks'},
-            {'slug': 'energy bars', 'name': 'Energy Bars'},
-            {'slug': 'cookie', 'name': 'Cookie'},
-            {'slug': 'chips', 'name': 'Chips'},
+            {'slug': 'all', 'name': 'All', 'icon': '🍿'},
+            {'slug': 'chips', 'name': 'Chips & Crisps', 'icon': '🥔'},
+            {'slug': 'cookie', 'name': 'Biscuits & Cookies', 'icon': '🍪'},
         ]
     }
 }
@@ -167,6 +167,26 @@ def render_category_page(cat_key: str) -> str:
         }
     products = ProductService.get_products_by_category(cat_cfg['db_name'])
     return render_template('category.html', category_config=cat_cfg, products=products)
+
+
+ALL_AISLES_META = [
+    {'slug': 'vegetables', 'url': '/vegetables', 'name': 'Fruits & Vegetables', 'icon': 'fa-apple-alt', 'image': '/static/image/vegetables.jpg', 'desc': 'Fresh farm fruits, crisp vegetables & organic greens'},
+    {'slug': 'dairy_breakfast', 'url': '/dairy_breakfast', 'name': 'Dairy & Breakfast', 'icon': 'fa-egg', 'image': '/static/image/dairy.jpg', 'desc': 'Milk, cheese, butter, wholesome breakfast spreads & breads'},
+    {'slug': 'snacks', 'url': '/snacks', 'name': 'Snacks & Munchies', 'icon': 'fa-cookie-bite', 'image': '/static/image/snaks.jpeg', 'desc': 'Chips, biscuits, chocolates, cookies & namkeen'},
+    {'slug': 'grocery', 'url': '/grocery', 'name': 'Premium Grocery', 'icon': 'fa-shopping-basket', 'image': '/static/image/grocery.jpeg', 'desc': 'Atta, rice, aromatic spices, pulses & daily essentials'},
+    {'slug': 'beverages', 'url': '/beverages', 'name': 'Beverages & Drinks', 'icon': 'fa-glass-whiskey', 'image': '/static/image/beverages.webp', 'desc': 'Juices, craft sodas, refreshing lassis & energy drinks'},
+    {'slug': 'baby_care', 'url': '/baby_care', 'name': 'Baby Care', 'icon': 'fa-baby', 'image': '/static/image/babycare.jpeg', 'desc': 'Diapers, gentle wipes, organic baby food & lotions'},
+    {'slug': 'personal_care', 'url': '/personal_care', 'name': 'Personal Care', 'icon': 'fa-spa', 'image': '/static/image/personalcare.jpeg', 'desc': 'Facewashes, soaps, shampoos, hair oils & grooming'},
+    {'slug': 'household_items', 'url': '/household_items', 'name': 'Household Items', 'icon': 'fa-home', 'image': '/static/image/households.jpeg', 'desc': 'Cleaning supplies, detergents, dishwash & air fresheners'},
+    {'slug': 'home_kitchen', 'url': '/home_kitchen', 'name': 'Home & Kitchen', 'icon': 'fa-utensils', 'image': '/static/image/kitchen.jpeg', 'desc': 'Cookware, dining essentials, storage containers & pooja needs'},
+    {'slug': 'frozen_foods', 'url': '/frozen_foods', 'name': 'Frozen Foods', 'icon': 'fa-ice-cream', 'image': '/static/slider/frozen_foods.webp', 'desc': 'Gourmet ice creams, frozen treats & desserts'}
+]
+
+
+@products_bp.route('/categories', endpoint='categories')
+def categories_directory():
+    """Redirect to home page since separate all-aisles page has been removed."""
+    return redirect(url_for('main.index'))
 
 
 @products_bp.route('/category/<string:category_slug>', endpoint='category_view')

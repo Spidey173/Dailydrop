@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DailyDrop — Portfolio Engineering Demo (Simulated E-Commerce)</title>
+  <!-- Google Fonts Preconnect & Optimized Loading -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
   <!-- Bootstrap, FontAwesome & Google Fonts -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
@@ -13,43 +18,50 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" defer></script>
   <script>window.IS_USER_LOGGED_IN = {{ 'true' if is_logged_in else 'false' }};</script>
-  <script src="{{ url_for('static', filename='js/products.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/cart-helpers.js') }}"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script src="{{ url_for('static', filename='js/product-modal.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/command-palette.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/wishlist.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/live-search.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/products.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/cart-helpers.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/product-modal.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/command-palette.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/wishlist.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/live-search.js') }}" defer></script>
 </head>
 
 <body>
 
   <!-- Portfolio Demo Disclaimer Banner -->
-  <div style="background: linear-gradient(90deg, #1e293b, #0f172a); color: #cbd5e1; border-bottom: 1px solid rgba(255,255,255,0.1); padding: 0.45rem 1rem; font-size: 0.8rem; text-align: center; position: sticky; top: 0; z-index: 1050; letter-spacing: 0.2px;">
-    <span style="display: inline-flex; align-items: center; gap: 0.4rem; justify-content: center; flex-wrap: wrap;">
-      <span style="background: rgba(249, 115, 22, 0.2); color: #f97316; border: 1px solid rgba(249, 115, 22, 0.35); padding: 0.1rem 0.5rem; border-radius: 4px; font-weight: 600; text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.5px;">Portfolio Demo</span>
-      <span>DailyDrop is a simulated full-stack engineering demonstration. No actual grocery orders, transactions, or live deliveries take place.</span>
-    </span>
+  <div class="portfolio-demo-banner">
+    <span class="portfolio-demo-pill">Portfolio Demo</span>
+    <span>DailyDrop is a simulated full-stack engineering demonstration. No actual grocery orders, transactions, or live deliveries take place.</span>
   </div>
 
-
-    <!-- Animated Glowing Blobs -->
-    <div class="glow-blob glow-blob-1"></div>
-    <div class="glow-blob glow-blob-2"></div>
-    <div class="glow-blob glow-blob-3"></div>
+  <!-- Animated Glowing Blobs -->
+  <div class="glow-blob glow-blob-1"></div>
+  <div class="glow-blob glow-blob-2"></div>
+  <div class="glow-blob glow-blob-3"></div>
 
 <nav class="navbar">
     <div class="container navbar-container">
         <a href="{{ url_for('index') }}" class="logo">
             <i class="fas fa-shopping-basket"></i> Daily<span>Drop</span>
         </a>
+
         <div class="search-bar">
-            <input type="text" id="searchInput" placeholder="Search for products..." autocomplete="off" />
+            <input type="text" id="searchInput" placeholder="Search groceries..." autocomplete="off" />
         </div>
+
+        <!-- Mobile Hamburger Menu ("The Three -") -->
+        <div class="mobile-header-controls" id="mobileHeaderControls">
+            <button class="mobile-hamburger-btn" id="mobileHamburgerBtn" aria-label="Open Navigation Menu" type="button">
+                <span class="bar"></span>
+                <span class="bar"></span>
+                <span class="bar"></span>
+            </button>
+        </div>
+
         <div class="nav-actions">
             <!-- Conditional login/logout -->
             {% if 'user_id' in session %}
-<a href="{{ url_for('orders') }}" class="login-btn-outline"><i class="fas fa-box"></i> My Orders</a>
+                <a href="{{ url_for('orders') }}" class="login-btn-outline"><i class="fas fa-box"></i> My Orders</a>
                 <a href="{{ url_for('wishlist') }}" class="wishlist-nav-icon" title="My Wishlist">
                     <i class="fas fa-heart"></i> <span class="nav-text">Wishlist</span> <span id="wishlist-count" class="wishlist-badge">0</span>
                 </a>
@@ -64,6 +76,81 @@
         </div>
     </div>
 </nav>
+
+<!-- Mobile Slide-Out Drawer ("The Three -" Hamburger Menu) -->
+<div class="mobile-drawer-backdrop" id="mobileDrawerBackdrop"></div>
+<aside class="mobile-drawer-nav" id="mobileDrawerNav" aria-label="Mobile Navigation Drawer">
+    <div class="drawer-header">
+        <a href="{{ url_for('index') }}" class="logo">
+            <i class="fas fa-shopping-basket"></i> Daily<span>Drop</span>
+        </a>
+        <button class="drawer-close-btn" id="drawerCloseBtn" aria-label="Close navigation menu" type="button">
+            <i class="fas fa-times"></i>
+        </button>
+    </div>
+    <div class="drawer-user-info">
+        <div class="drawer-avatar">
+            <i class="fas {% if 'user_id' in session %}fa-user-check{% else %}fa-user{% endif %}"></i>
+        </div>
+        <div class="drawer-user-details">
+            <h5>{% if 'user_id' in session %}Welcome Back!{% else %}Welcome to DailyDrop{% endif %}</h5>
+            <p>{% if 'user_id' in session %}Fast & fresh grocery delivery{% else %}Sign in for orders & wishlist{% endif %}</p>
+        </div>
+    </div>
+    <div class="drawer-links-group">
+        <a href="{{ url_for('orders') }}" class="drawer-link">
+            <div class="drawer-link-content">
+                <i class="fas fa-box"></i>
+                <span>My Orders</span>
+            </div>
+            <i class="fas fa-chevron-right" style="font-size: 0.75rem; opacity: 0.5;"></i>
+        </a>
+        <a href="{{ url_for('wishlist') }}" class="drawer-link">
+            <div class="drawer-link-content">
+                <i class="fas fa-heart"></i>
+                <span>Wishlist</span>
+            </div>
+            <span class="drawer-badge" id="drawer-wishlist-badge" style="display: none;">0</span>
+        </a>
+        <a href="{{ url_for('cart') }}" class="drawer-link">
+            <div class="drawer-link-content">
+                <i class="fas fa-shopping-cart"></i>
+                <span>My Cart</span>
+            </div>
+            <span class="drawer-badge" id="drawer-cart-badge" style="display: none;">0</span>
+        </a>
+    </div>
+    <div class="drawer-divider"></div>
+    <div class="drawer-links-group">
+        <a href="{{ url_for('main.about_us') }}" class="drawer-link">
+            <div class="drawer-link-content">
+                <i class="fas fa-info-circle"></i>
+                <span>About Us</span>
+            </div>
+        </a>
+        <a href="{{ url_for('main.contact_us') }}" class="drawer-link">
+            <div class="drawer-link-content">
+                <i class="fas fa-envelope"></i>
+                <span>Contact Us</span>
+            </div>
+        </a>
+        <a href="{{ url_for('main.faqs') }}" class="drawer-link">
+            <div class="drawer-link-content">
+                <i class="fas fa-question-circle"></i>
+                <span>FAQs & Help</span>
+            </div>
+        </a>
+    </div>
+    {% if 'user_id' in session %}
+        <a href="{{ url_for('logout') }}" class="drawer-auth-btn logout">
+            <i class="fas fa-sign-out-alt"></i> Logout
+        </a>
+    {% else %}
+        <a href="{{ url_for('login') }}" class="drawer-auth-btn login">
+            <i class="fas fa-sign-in-alt"></i> Login / Sign Up
+        </a>
+    {% endif %}
+</aside>
       <section class="container search-results-container" style="display: none;">
         <h2 class="products-title">Search Results</h2>
         <div class="products-grid" id="search-results-grid"></div>
@@ -74,57 +161,64 @@
       <div class="slide active">
         <img src="/static/slider/Vegetables.webp" onerror="this.onerror=null; this.src='/static/slider/Vegetables.png'" alt="Vegetables">
         <div class="slide-content">
+          <span class="slide-badge"><i class="fas fa-bolt"></i> 10-Min Farm Fresh</span>
           <h2>Fresh veggies, great deals!</h2>
           <p>Experience the finest, farm-fresh vegetables, rich in flavor and nutrition every day!</p>
-          <a href="{{ url_for('vegetables') }}" class="slide-btn">Explore Now</a>
+          <a href="{{ url_for('vegetables') }}" class="slide-btn">Explore Now <i class="fas fa-arrow-right"></i></a>
         </div>
       </div>
       <div class="slide">
         <img src="/static/slider/dairy_and_breakfast.webp" onerror="this.onerror=null; this.src='/static/slider/dairy_and_breakfast.png'" alt="Dairy and Breakfast">
         <div class="slide-content">
+          <span class="slide-badge"><i class="fas fa-sun"></i> Fresh Breakfast</span>
           <h2>Fresh dairy, perfect breakfasts!</h2>
           <p>Discover rich, creamy dairy products and wholesome breakfast essentials to start your day right!</p>
-          <a href="{{ url_for('dairy_breakfast') }}" class="slide-btn">See What's Fresh</a>
+          <a href="{{ url_for('dairy_breakfast') }}" class="slide-btn">See What's Fresh <i class="fas fa-arrow-right"></i></a>
         </div>
       </div>
       <div class="slide">
         <img src="/static/slider/snacks.webp" onerror="this.onerror=null; this.src='/static/slider/snacks.png'" alt="Snacks">
         <div class="slide-content">
+          <span class="slide-badge"><i class="fas fa-fire"></i> Cravings & Munchies</span>
           <h2>Delicious snacks & munchies!</h2>
           <p>Indulge in crispy chips, sweet chocolates, gourmet cookies, and delightful treats any time!</p>
-          <a href="{{ url_for('snacks') }}" class="slide-btn">Find Your Favorites</a>
+          <a href="{{ url_for('snacks') }}" class="slide-btn">Find Your Favorites <i class="fas fa-arrow-right"></i></a>
         </div>
       </div>
       <div class="slide">
         <img src="/static/slider/babycare.webp" onerror="this.onerror=null; this.src='/static/slider/babycare.png'" alt="Babycare">
         <div class="slide-content">
+          <span class="slide-badge"><i class="fas fa-heart"></i> Gentle Baby Care</span>
           <h2>Gentle care for your little one!</h2>
           <p>Discover premium baby care products that nurture and protect your baby's delicate skin and health.</p>
-          <a href="{{ url_for('baby_care') }}" class="slide-btn">Shop Now</a>
+          <a href="{{ url_for('baby_care') }}" class="slide-btn">Shop Now <i class="fas fa-arrow-right"></i></a>
         </div>
       </div>
       <div class="slide">
         <img src="/static/slider/grocery.webp" onerror="this.onerror=null; this.src='/static/slider/grocery.png'" alt="Grocery">
         <div class="slide-content">
+          <span class="slide-badge"><i class="fas fa-mortar-pestle"></i> Artisanal Pantry</span>
           <h2>Gourmet Groceries & Pantry Essentials</h2>
           <p>Stock your kitchen with premium, handpicked artisanal spices, pantry classics, and organic staples.</p>
-          <a href="{{ url_for('grocery') }}" class="slide-btn">Stock Your Pantry</a>
+          <a href="{{ url_for('grocery') }}" class="slide-btn">Stock Your Pantry <i class="fas fa-arrow-right"></i></a>
         </div>
       </div>
       <div class="slide">
         <img src="/static/slider/beverages.webp" onerror="this.onerror=null; this.src='/static/slider/beverages.png'" alt="Beverages">
         <div class="slide-content">
+          <span class="slide-badge"><i class="fas fa-glass-whiskey"></i> Chilled Refreshments</span>
           <h2>Refreshing Beverages & Craft Sodas</h2>
           <p>Thirst-quenching juices, sparkling waters, gourmet lassis, and artisanal tea blends.</p>
-          <a href="{{ url_for('beverages') }}" class="slide-btn">Explore Refreshments</a>
+          <a href="{{ url_for('beverages') }}" class="slide-btn">Explore Refreshments <i class="fas fa-arrow-right"></i></a>
         </div>
       </div>
       <div class="slide">
         <img src="/static/slider/frozen_foods.webp" onerror="this.onerror=null; this.src='/static/slider/frozen_foods.png'" alt="Frozen Foods">
         <div class="slide-content">
+          <span class="slide-badge"><i class="fas fa-ice-cream"></i> Gourmet Desserts</span>
           <h2>Premium Gelatos & Frozen Treats</h2>
           <p>Indulge in pure bliss with gourmet ice cream cones, creamy pints, and delightful frozen desserts.</p>
-          <a href="{{ url_for('frozen_foods') }}" class="slide-btn">Shop Frozen Foods</a>
+          <a href="{{ url_for('frozen_foods') }}" class="slide-btn">Shop Frozen Foods <i class="fas fa-arrow-right"></i></a>
         </div>
       </div>
       <div class="slider-nav">
@@ -139,7 +233,12 @@
   <!-- Categories Section -->
 <section class="categories-section">
   <div class="container">
-    <h2 class="section-title">Shop by Category</h2>
+    <div class="section-header-row">
+      <div>
+        <span class="section-eyebrow"><i class="fas fa-layer-group"></i> Explore Aisles</span>
+        <h2 class="section-title">Shop by Category</h2>
+      </div>
+    </div>
     <div class="categories-grid">
       <!-- Fruits & Vegetables -->
       <a href="{{ url_for('vegetables') }}" class="category-card">
@@ -231,8 +330,14 @@
     </div>
   </div>
 </section>
-<br><section class="container products-container active" id="all">
-  <h2 class="products-title">Popular Products</h2>
+<section class="container products-container active" id="all">
+  <div class="section-header-row">
+    <div>
+      <span class="section-eyebrow"><i class="fas fa-fire"></i> Daily Essentials</span>
+      <h2 class="products-title" style="margin: 0; text-align: left; font-size: 2.2rem;">Popular Products</h2>
+    </div>
+    <span class="speed-pill"><i class="fas fa-bolt"></i> 10-Min Delivery</span>
+  </div>
   <div class="products-grid" id="popular-products-grid">
     <!-- Products load dynamically from database -->
   </div>
@@ -338,14 +443,24 @@
     nextButton.addEventListener('click', nextSlide);
 
     function startAutoSlide() {
-      autoSlideInterval = setInterval(nextSlide, 2500);
+      if (autoSlideInterval) clearInterval(autoSlideInterval);
+      autoSlideInterval = setInterval(nextSlide, 5500);
     }
 
     function stopAutoSlide() {
-      clearInterval(autoSlideInterval);
+      if (autoSlideInterval) {
+        clearInterval(autoSlideInterval);
+        autoSlideInterval = null;
+      }
     }
 
     const heroSlider = document.querySelector('.hero-slider');
+    if (heroSlider) {
+      heroSlider.addEventListener('mouseenter', stopAutoSlide);
+      heroSlider.addEventListener('mouseleave', startAutoSlide);
+      heroSlider.addEventListener('touchstart', stopAutoSlide, { passive: true });
+      heroSlider.addEventListener('touchend', startAutoSlide, { passive: true });
+    }
     startAutoSlide();
 
     document.addEventListener('keydown', (e) => {
@@ -361,30 +476,17 @@ const searchResultsGrid = document.getElementById('search-results-grid');
 const allSections = document.querySelectorAll('.hero-slider, .categories-section, .products-container');
 const allProducts = document.querySelectorAll('.product-card');
 
-// Replace existing search functionality with this
-searchInput.addEventListener('input', function() {
-  const searchTerm = this.value.trim().toLowerCase();
+// Live Search Functionality with Backend Database Integration & Client Fallback
+let searchDebounceTimer = null;
+
+function renderSearchResultsList(filteredProducts, searchTerm) {
   searchResultsGrid.innerHTML = '';
 
-  if (!searchTerm) {
-    searchResultsContainer.style.display = 'none';
-    allSections.forEach(section => section.style.display = '');
-    document.querySelector('.products-container.active').style.display = 'block';
-    return;
-  }
-
-  allSections.forEach(section => section.style.display = 'none');
-  searchResultsContainer.style.display = 'block';
-
-  const filteredProducts = window.productsDB.filter(product =>
-    product.title.toLowerCase().includes(searchTerm)
-  );
-
-  if (filteredProducts.length === 0) {
+  if (!filteredProducts || filteredProducts.length === 0) {
     searchResultsGrid.innerHTML = `
       <div class="no-results">
         <i class="fas fa-search"></i>
-        <p>No products found for "${searchTerm}"</p>
+        <p>No products found for "${escapeHtml(searchTerm)}"</p>
       </div>
     `;
     return;
@@ -414,8 +516,8 @@ searchInput.addEventListener('input', function() {
         <img src="${pImg}" alt="${pTitle}" class="product-image" loading="lazy" decoding="async" onclick="showDetails('${safeTitle}', ${product.price}, '${pImg}', '${pCat}')" style="cursor: pointer;" onerror="this.onerror=null; this.src='/static/logo1.webp'" />
       </div>
       <div class="product-details">
-        <div class="product-title" onclick="showDetails('${safeTitle}', ${product.price}, '${pImg}', '${pCat}')" style="cursor: pointer;">${pTitle}</div>
         <div class="product-category">${pCat}</div>
+        <div class="product-title" onclick="showDetails('${safeTitle}', ${product.price}, '${pImg}', '${pCat}')" style="cursor: pointer;">${pTitle}</div>
         <div class="product-pricing">
           <span class="current-price">Rs.${pPrice}</span>
           ${product.discount ? `
@@ -423,7 +525,7 @@ searchInput.addEventListener('input', function() {
             <span class="discount">${product.discount}% OFF</span>
           ` : ''}
         </div>
-        <button class="add-to-cart-btn" onclick="addToCart('${safeTitle}', ${product.price}, '${pImg}', this)">ADD</button>
+        <button class="add-to-cart-btn" onclick="addToCart('${safeTitle}', ${product.price}, '${pImg}', this)"><i class="fas fa-plus"></i> ADD</button>
       </div>
     `;
 
@@ -431,6 +533,59 @@ searchInput.addEventListener('input', function() {
   });
   if (typeof updateProductButtons === 'function') updateProductButtons();
   if (typeof updateWishlistHeartButtons === 'function') updateWishlistHeartButtons();
+}
+
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, m => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[m]);
+}
+
+searchInput.addEventListener('input', function() {
+  const searchTerm = this.value.trim().toLowerCase();
+  clearTimeout(searchDebounceTimer);
+
+  if (!searchTerm) {
+    searchResultsContainer.style.display = 'none';
+    allSections.forEach(section => section.style.display = '');
+    const activeSection = document.querySelector('.products-container.active');
+    if (activeSection) activeSection.style.display = 'block';
+    return;
+  }
+
+  allSections.forEach(section => section.style.display = 'none');
+  searchResultsContainer.style.display = 'block';
+
+  searchDebounceTimer = setTimeout(async () => {
+    let matchedProducts = [];
+    try {
+      const res = await fetch(`/api/v1/products/search?q=${encodeURIComponent(searchTerm)}&limit=24`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && Array.isArray(data.results) && data.results.length > 0) {
+          matchedProducts = data.results.map(p => ({
+            id: p.product_id || p.id,
+            title: p.name || p.title,
+            price: p.price,
+            image: p.image_path || p.image,
+            category: p.category,
+            discount: p.discount || 0
+          }));
+        }
+      }
+    } catch (e) {
+      console.debug('Search API error, checking local DB:', e);
+    }
+
+    if (matchedProducts.length === 0 && Array.isArray(window.productsDB)) {
+      matchedProducts = window.productsDB.filter(product =>
+        (product.title || '').toLowerCase().includes(searchTerm) ||
+        (product.category || '').toLowerCase().includes(searchTerm)
+      );
+    }
+
+    renderSearchResultsList(matchedProducts, searchTerm);
+  }, 120);
 });
 
 // Category Filtering
@@ -462,7 +617,7 @@ function initializeCart() {
     document.getElementById('cart-count').textContent = count;
 }
 
-// Render Popular Products dynamically from database prioritizing most-used staple essentials
+// Render Popular Products dynamically from database prioritizing most-used staple essentials (capped to 16)
 function renderPopularProducts() {
     const grid = document.getElementById('popular-products-grid');
     if (!grid) return;
@@ -471,25 +626,53 @@ function renderPopularProducts() {
     const dbProducts = window.productsDB || [];
     if (dbProducts.length === 0) return;
 
-    // List of most popular daily staple product keywords
-    const stapleKeywords = [
-        'tomato', 'brinjal', 'apples', 'capsicum', 'cauliflower', 'broccoli', 
-        'bananas', 'black grapes', 'milk', 'bread', 'butter', 'cheese', 
-        'horlicks', 'gulab jamun', 'kurkure', 'kitkat', 'fanta', 'pepsi', 
-        'amul lassi', 'pampers', 'colgate', 'dove soap', 'jeera powder', 'attack'
+    // 16 curated high-frequency daily staple essentials across diverse aisles
+    const curatedStaples = [
+        'hybrid tomatoes',
+        'fresh apples',
+        'robusta bananas',
+        'taaza',
+        'sandwich bread',
+        'table butter',
+        'cheese block',
+        'maggi 2-minute',
+        'chakki atta',
+        'kitkat',
+        'kurkure masala',
+        'pepsi cola',
+        'sweet lassi',
+        'colgate strong',
+        'dove cream beauty',
+        'attack concentrated'
     ];
 
-    // Priority 1: Match staple essentials from database
-    let popularProducts = dbProducts.filter(p => 
-        stapleKeywords.some(keyword => p.title.toLowerCase().includes(keyword))
-    );
+    let popularProducts = [];
+    const usedIds = new Set();
 
-    // Priority 2: Fill remaining slots if under 24
-    if (popularProducts.length < 24) {
-        const remaining = dbProducts.filter(p => !popularProducts.includes(p));
-        popularProducts = popularProducts.concat(remaining).slice(0, 24);
+    curatedStaples.forEach(key => {
+        const found = dbProducts.find(p => {
+            const pid = p.id || p.product_id;
+            const name = (p.title || p.name || '').toLowerCase();
+            return !usedIds.has(pid) && name.includes(key);
+        });
+        if (found) {
+            popularProducts.push(found);
+            usedIds.add(found.id || found.product_id);
+        }
+    });
+
+    // Fallback: fill up to exactly 16 if any staple wasn't matched
+    if (popularProducts.length < 16) {
+        for (const p of dbProducts) {
+            const pid = p.id || p.product_id;
+            if (!usedIds.has(pid)) {
+                popularProducts.push(p);
+                usedIds.add(pid);
+                if (popularProducts.length >= 16) break;
+            }
+        }
     } else {
-        popularProducts = popularProducts.slice(0, 24);
+        popularProducts = popularProducts.slice(0, 16);
     }
 
     popularProducts.forEach(product => {
@@ -516,12 +699,12 @@ function renderPopularProducts() {
                 <img src="${pImg}" alt="${pTitle}" class="product-image" loading="lazy" decoding="async" onclick="showDetails('${safeTitle}', ${product.price}, '${pImg}', '${pCat}')" style="cursor: pointer;" onerror="this.onerror=null; this.src='/static/logo1.webp'" />
             </div>
             <div class="product-details">
-                <div class="product-title" onclick="showDetails('${safeTitle}', ${product.price}, '${pImg}', '${pCat}')" style="cursor: pointer;">${pTitle}</div>
                 <div class="product-category">${pCat}</div>
+                <div class="product-title" onclick="showDetails('${safeTitle}', ${product.price}, '${pImg}', '${pCat}')" style="cursor: pointer;">${pTitle}</div>
                 <div class="product-pricing">
                     <span class="current-price">Rs.${pPrice}</span>
                 </div>
-                <button class="add-to-cart-btn" onclick="addToCart('${safeTitle}', ${product.price}, '${pImg}')">ADD</button>
+                <button class="add-to-cart-btn" onclick="addToCart('${safeTitle}', ${product.price}, '${pImg}')"><i class="fas fa-plus"></i> ADD</button>
             </div>
         `;
         grid.appendChild(productCard);
@@ -535,11 +718,36 @@ function renderPopularProducts() {
     }
 }
 
+// Synchronize window.productsDB with live database catalog
+async function syncCatalogWithServer() {
+    try {
+        const res = await fetch('/api/v1/products/list');
+        if (res.ok) {
+            const data = await res.json();
+            if (data.success && Array.isArray(data.products) && data.products.length > 0) {
+                window.productsDB = data.products.map(p => ({
+                    id: p.product_id || p.id,
+                    title: p.name || p.title,
+                    category: p.category,
+                    subcategory: p.subcategory || '',
+                    price: parseFloat(p.price || 0),
+                    image: p.image_path || p.image || '/static/logo1.webp',
+                    description: p.description || ''
+                }));
+                document.dispatchEvent(new CustomEvent('productsSynced', { detail: window.productsDB }));
+            }
+        }
+    } catch (e) {
+        console.debug('Catalog live sync deferred:', e);
+    }
+}
+
 // Call this when the page loads
 document.addEventListener('DOMContentLoaded', () => {
     initializeCart();
     renderPopularProducts();
     updateProductButtons();
+    syncCatalogWithServer();
 });
 
 document.addEventListener('productsSynced', renderPopularProducts);

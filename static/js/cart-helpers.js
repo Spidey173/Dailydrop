@@ -187,6 +187,10 @@ function addToCart(productName, productPrice, productImage, evt) {
     updateCartCount();
     updateProductButtons();
     showAddedToCartAlert(productName);
+
+    // Broadcast cart change event across all active pages and components
+    document.dispatchEvent(new CustomEvent('cartUpdated', { detail: { cart, productName } }));
+    window.dispatchEvent(new Event('storage'));
 }
 
 function changeQuantity(productName, delta, price, img, event) {
@@ -221,7 +225,8 @@ function changeQuantity(productName, delta, price, img, event) {
     updateCartCount();
     updateProductButtons();
     
-    // Dispatch event to sync other tabs or templates
+    // Broadcast cart change event across all active pages and components
+    document.dispatchEvent(new CustomEvent('cartUpdated', { detail: { cart, productName } }));
     window.dispatchEvent(new Event('storage'));
 }
 
@@ -346,14 +351,330 @@ function updateCartCount() {
       localStorage.removeItem('cart');
       const cartCountEl = document.getElementById('cart-count');
       if (cartCountEl) cartCountEl.textContent = '0';
+      const mobileTopBadge = document.getElementById('mobile-top-cart-badge');
+      if (mobileTopBadge) {
+          mobileTopBadge.textContent = '0';
+          mobileTopBadge.style.display = 'none';
+      }
+      const drawerCartBadge = document.getElementById('drawer-cart-badge');
+      if (drawerCartBadge) {
+          drawerCartBadge.textContent = '0';
+          drawerCartBadge.style.display = 'none';
+      }
+      const mobileNavBadge = document.getElementById('mobile-nav-cart-badge');
+      if (mobileNavBadge) {
+          mobileNavBadge.textContent = '0';
+          mobileNavBadge.style.display = 'none';
+      }
+      const floatingBar = document.getElementById('mobileFloatingCartBar');
+      if (floatingBar) floatingBar.remove();
       return;
   }
   const cart = JSON.parse(localStorage.getItem('cart')) || [];
   const count = cart.reduce((total, item) => total + (item.quantity || 1), 0);
+  const subtotal = cart.reduce((total, item) => total + ((Number(item.price) || 0) * (item.quantity || 1)), 0);
+
+  // Desktop badge
   const cartCountEl = document.getElementById('cart-count');
   if (cartCountEl) {
       cartCountEl.textContent = count;
   }
+
+  // Mobile Top Cart button badge
+  const mobileTopBadge = document.getElementById('mobile-top-cart-badge');
+  if (mobileTopBadge) {
+      mobileTopBadge.textContent = count;
+      mobileTopBadge.style.display = count > 0 ? 'flex' : 'none';
+  }
+
+  // Drawer Cart link badge
+  const drawerCartBadge = document.getElementById('drawer-cart-badge');
+  if (drawerCartBadge) {
+      drawerCartBadge.textContent = count;
+      drawerCartBadge.style.display = count > 0 ? 'inline-block' : 'none';
+  }
+
+  // Mobile Bottom Nav badge
+  const mobileNavBadge = document.getElementById('mobile-nav-cart-badge');
+  if (mobileNavBadge) {
+      mobileNavBadge.textContent = count;
+      mobileNavBadge.style.display = count > 0 ? 'flex' : 'none';
+  }
+
+  // Sync mobile wishlist badges if available
+  const desktopWishlist = document.getElementById('wishlist-count');
+  const mobileWishlist = document.getElementById('mobile-nav-wishlist-badge');
+  const drawerWishlist = document.getElementById('drawer-wishlist-badge');
+  if (desktopWishlist) {
+      const wCount = parseInt(desktopWishlist.textContent) || 0;
+      if (mobileWishlist) {
+          mobileWishlist.textContent = wCount;
+          mobileWishlist.style.display = wCount > 0 ? 'flex' : 'none';
+      }
+      if (drawerWishlist) {
+          drawerWishlist.textContent = wCount;
+          drawerWishlist.style.display = wCount > 0 ? 'inline-block' : 'none';
+      }
+  }
+
+  // Modern Quick-Commerce Floating Mini-Cart Bar
+  updateMobileFloatingCart(count, subtotal);
+}
+
+function updateMobileFloatingCart(count, subtotal) {
+  const currentPath = window.location.pathname;
+  // Don't show floating cart on cart, payment, or admin pages
+  if (currentPath.includes('/cart') || currentPath.includes('/payment') || currentPath.includes('/admin')) {
+      const existing = document.getElementById('mobileFloatingCartBar');
+      if (existing) existing.remove();
+      return;
+  }
+
+  let floatingBar = document.getElementById('mobileFloatingCartBar');
+  if (count <= 0) {
+      if (floatingBar) floatingBar.remove();
+      return;
+  }
+
+  if (!floatingBar) {
+      floatingBar = document.createElement('a');
+      floatingBar.id = 'mobileFloatingCartBar';
+      floatingBar.className = 'mobile-floating-cart-bar';
+      floatingBar.href = '/cart';
+      document.body.appendChild(floatingBar);
+  }
+
+  floatingBar.innerHTML = `
+      <div class="floating-cart-info">
+          <div class="floating-cart-icon-wrap">
+              <i class="fas fa-shopping-basket"></i>
+          </div>
+          <div class="floating-cart-text">
+              <span class="floating-cart-count">${count} Item${count > 1 ? 's' : ''} Added</span>
+              <span class="floating-cart-subtotal">Rs. ${subtotal.toFixed(2)}</span>
+          </div>
+      </div>
+      <div class="floating-cart-action">
+          View Cart <i class="fas fa-arrow-right"></i>
+      </div>
+  `;
+}
+
+function initMobileExperience() {
+  const currentPath = window.location.pathname;
+  if (currentPath.includes('/admin')) return;
+
+  const isHome = currentPath === '/' || currentPath.includes('/intro');
+  const isCategory = ['/categories', '/category', '/vegetables', '/dairy_breakfast', '/snacks', '/baby_care', '/personal_care', '/household_items', '/home_kitchen', '/grocery', '/beverages', '/frozen_foods'].some(p => currentPath.includes(p));
+  const isWishlist = currentPath.includes('/wishlist');
+  const isOrders = currentPath.includes('/orders');
+  const isCart = currentPath.includes('/cart');
+  const isAbout = currentPath.includes('/about');
+  const isContact = currentPath.includes('/contact');
+  const isFaqs = currentPath.includes('/faqs');
+  const loggedIn = isUserLoggedIn();
+
+  // 1. Render Mobile Top Header Controls ("Three -" Hamburger Menu) inside .navbar-container
+  const navbarContainer = document.querySelector('.navbar-container');
+  if (navbarContainer && !document.getElementById('mobileHeaderControls')) {
+      const controls = document.createElement('div');
+      controls.className = 'mobile-header-controls';
+      controls.id = 'mobileHeaderControls';
+      controls.innerHTML = `
+          <button class="mobile-hamburger-btn" id="mobileHamburgerBtn" aria-label="Open navigation menu" type="button">
+              <span class="bar"></span>
+              <span class="bar"></span>
+              <span class="bar"></span>
+          </button>
+      `;
+      navbarContainer.appendChild(controls);
+  }
+
+  // 2. Render Mobile Bottom Navigation Bar if not already present
+  if (!document.getElementById('mobileBottomNav')) {
+      const bottomNav = document.createElement('nav');
+      bottomNav.id = 'mobileBottomNav';
+      bottomNav.className = 'mobile-bottom-nav';
+      bottomNav.setAttribute('aria-label', 'Mobile Bottom Navigation');
+
+      bottomNav.innerHTML = `
+          <a href="/" class="mobile-nav-item ${isHome ? 'active' : ''}" title="Home">
+              <i class="fas fa-house"></i>
+              <span>Home</span>
+          </a>
+          <a href="/categories" class="mobile-nav-item ${isCategory ? 'active' : ''}" title="Categories">
+              <i class="fas fa-border-all"></i>
+              <span>Categories</span>
+          </a>
+          <a href="/wishlist" class="mobile-nav-item ${isWishlist ? 'active' : ''}" title="Wishlist">
+              <i class="fas fa-heart"></i>
+              <span>Wishlist</span>
+              <span class="mobile-nav-badge" id="mobile-nav-wishlist-badge" style="display:none;">0</span>
+          </a>
+          <a href="/orders" class="mobile-nav-item ${isOrders ? 'active' : ''}" title="My Orders">
+              <i class="fas fa-box"></i>
+              <span>Orders</span>
+          </a>
+          <a href="/cart" class="mobile-nav-item ${isCart ? 'active' : ''}" title="My Cart">
+              <i class="fas fa-shopping-cart"></i>
+              <span>Cart</span>
+              <span class="mobile-nav-badge" id="mobile-nav-cart-badge" style="display:none;">0</span>
+          </a>
+      `;
+      document.body.appendChild(bottomNav);
+  }
+
+  // 3. Render Mobile Slide-Out Drawer (The "Three -" Hamburger Menu Drawer)
+  if (!document.getElementById('mobileDrawerNav')) {
+      const backdrop = document.createElement('div');
+      backdrop.className = 'mobile-drawer-backdrop';
+      backdrop.id = 'mobileDrawerBackdrop';
+      document.body.appendChild(backdrop);
+
+      const drawer = document.createElement('aside');
+      drawer.className = 'mobile-drawer-nav';
+      drawer.id = 'mobileDrawerNav';
+      drawer.setAttribute('aria-label', 'Mobile Navigation Drawer');
+
+      drawer.innerHTML = `
+          <div class="drawer-header">
+              <a href="/" class="logo">
+                  <i class="fas fa-shopping-basket"></i> Daily<span>Drop</span>
+              </a>
+              <button class="drawer-close-btn" id="drawerCloseBtn" aria-label="Close navigation menu" type="button">
+                  <i class="fas fa-times"></i>
+              </button>
+          </div>
+          <div class="drawer-user-info">
+              <div class="drawer-avatar">
+                  <i class="fas ${loggedIn ? 'fa-user-check' : 'fa-user'}"></i>
+              </div>
+              <div class="drawer-user-details">
+                  <h5>${loggedIn ? 'Welcome Back!' : 'Welcome to DailyDrop'}</h5>
+                  <p>${loggedIn ? 'Simulated Quick Delivery' : 'Log in for orders & wishlist'}</p>
+              </div>
+          </div>
+          <div class="drawer-links-group">
+              <a href="/orders" class="drawer-link ${isOrders ? 'active' : ''}">
+                  <div class="drawer-link-content">
+                      <i class="fas fa-box"></i>
+                      <span>My Orders</span>
+                  </div>
+                  <i class="fas fa-chevron-right" style="font-size: 0.75rem; opacity: 0.5;"></i>
+              </a>
+              <a href="/wishlist" class="drawer-link ${isWishlist ? 'active' : ''}">
+                  <div class="drawer-link-content">
+                      <i class="fas fa-heart"></i>
+                      <span>Wishlist</span>
+                  </div>
+                  <span class="drawer-badge" id="drawer-wishlist-badge" style="display: none;">0</span>
+              </a>
+              <a href="/cart" class="drawer-link ${isCart ? 'active' : ''}">
+                  <div class="drawer-link-content">
+                      <i class="fas fa-shopping-cart"></i>
+                      <span>My Cart</span>
+                  </div>
+                  <span class="drawer-badge" id="drawer-cart-badge" style="display: none;">0</span>
+              </a>
+          </div>
+          <div class="drawer-divider"></div>
+          <div class="drawer-links-group">
+              <a href="/about-us" class="drawer-link ${isAbout ? 'active' : ''}">
+                  <div class="drawer-link-content">
+                      <i class="fas fa-info-circle"></i>
+                      <span>About Us</span>
+                  </div>
+              </a>
+              <a href="/contact-us" class="drawer-link ${isContact ? 'active' : ''}">
+                  <div class="drawer-link-content">
+                      <i class="fas fa-envelope"></i>
+                      <span>Contact Us</span>
+                  </div>
+              </a>
+              <a href="/faqs" class="drawer-link ${isFaqs ? 'active' : ''}">
+                  <div class="drawer-link-content">
+                      <i class="fas fa-question-circle"></i>
+                      <span>FAQs & Help</span>
+                  </div>
+              </a>
+          </div>
+          ${loggedIn ? `
+              <a href="/logout" class="drawer-auth-btn logout">
+                  <i class="fas fa-sign-out-alt"></i> Logout
+              </a>
+          ` : `
+              <a href="/login" class="drawer-auth-btn login">
+                  <i class="fas fa-sign-in-alt"></i> Login / Sign Up
+              </a>
+          `}
+      `;
+      document.body.appendChild(drawer);
+  }
+
+  // Always bind drawer event listeners (works for both SSR and dynamically rendered drawer)
+  const drawer = document.getElementById('mobileDrawerNav');
+  const backdrop = document.getElementById('mobileDrawerBackdrop');
+  const hamburgerBtn = document.getElementById('mobileHamburgerBtn');
+  const drawerCloseBtn = document.getElementById('drawerCloseBtn');
+
+  const openDrawer = () => {
+      drawer?.classList.add('show');
+      backdrop?.classList.add('show');
+      document.body.style.overflow = 'hidden';
+  };
+
+  const closeDrawer = () => {
+      drawer?.classList.remove('show');
+      backdrop?.classList.remove('show');
+      document.body.style.overflow = '';
+  };
+
+  if (hamburgerBtn && !hamburgerBtn.dataset.bound) {
+      hamburgerBtn.dataset.bound = 'true';
+      hamburgerBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openDrawer();
+      });
+  }
+
+  if (drawerCloseBtn && !drawerCloseBtn.dataset.bound) {
+      drawerCloseBtn.dataset.bound = 'true';
+      drawerCloseBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          closeDrawer();
+      });
+  }
+
+  if (backdrop && !backdrop.dataset.bound) {
+      backdrop.dataset.bound = 'true';
+      backdrop.addEventListener('click', closeDrawer);
+  }
+
+  if (!window._drawerEscapeBound) {
+      window._drawerEscapeBound = true;
+      document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && drawer?.classList.contains('show')) {
+              closeDrawer();
+          }
+      });
+  }
+
+  drawer?.querySelectorAll('.drawer-link').forEach(link => {
+      if (!link.dataset.bound) {
+          link.dataset.bound = 'true';
+          link.addEventListener('click', () => {
+              closeDrawer();
+          });
+      }
+  });
+
+  if (typeof window.initLiveSearch === 'function') {
+      window.initLiveSearch();
+  }
+
+  updateCartCount();
 }
 
 function showAddedToCartAlert(productName) {
@@ -366,6 +687,9 @@ function showAddedToCartAlert(productName) {
   }
   notification.innerHTML = `<i class="fas fa-check-circle me-1" style="color:#34D399;"></i> <span><strong>${productName}</strong> added to cart!</span>`;
   notification.classList.add('show');
+  if (navigator.vibrate) {
+    try { navigator.vibrate(30); } catch(e) {}
+  }
   setTimeout(() => {
     notification.classList.remove('show');
   }, 2200);
@@ -373,8 +697,14 @@ function showAddedToCartAlert(productName) {
 
 // Automatically bind to DOM load
 document.addEventListener('DOMContentLoaded', () => {
+    initMobileExperience();
     updateCartCount();
     updateProductButtons();
+});
+
+// Re-evaluate on resize/orientation change
+window.addEventListener('resize', () => {
+    updateCartCount();
 });
 
 // Global modal backdrop lockup prevention:
