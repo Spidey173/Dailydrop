@@ -5,7 +5,7 @@ from typing import Optional, List, Dict, Any, Tuple
 import logging
 from database import (
     get_all_products, get_product_by_id, get_product_by_name, update_product_price,
-    update_product_stock, add_product, delete_product, get_low_stock_products,
+    update_product_stock, update_product, add_product, delete_product, get_low_stock_products,
     DatabaseError
 )
 
@@ -74,8 +74,20 @@ class ProductService:
             return False, 'Failed to update stock'
 
     @staticmethod
+    def update_product(product_id: int, **kwargs) -> Tuple[bool, str]:
+        """Update any fields of a product in the catalog."""
+        try:
+            success = update_product(product_id, **kwargs)
+            if success:
+                return True, 'Product updated successfully'
+            return False, 'Product not found or not modified'
+        except DatabaseError as e:
+            logger.error(f"Error updating product {product_id}: {e}")
+            return False, f'Failed to update product: {e}'
+
+    @staticmethod
     def create_product(name: str, price: float, category: str, subcategory: str = '',
-                       image_path: str = '/static/logo.webp', description: str = '',
+                       image_path: str = '/static/product-placeholder.svg', description: str = '',
                        stock: int = 50) -> Tuple[bool, str, Optional[int]]:
         """Add a new product to catalog."""
         if not name or price <= 0 or not category:
