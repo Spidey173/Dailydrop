@@ -1,5 +1,13 @@
 import sys
 import os
+import mimetypes
+
+# Ensure standard image MIME types are registered for serverless static serving
+mimetypes.add_type('image/webp', '.webp')
+mimetypes.add_type('image/jpeg', '.jpeg')
+mimetypes.add_type('image/jpeg', '.jpg')
+mimetypes.add_type('image/png', '.png')
+mimetypes.add_type('image/svg+xml', '.svg')
 
 # Ensure the project root directory is on the Python path
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -11,17 +19,24 @@ from flask import Flask, render_template_string, jsonify
 
 def _init_serverless_app():
     # Secure serverless initialization: DATABASE_URL is injected via Vercel Environment Variables
-    current_key = os.getenv('SECRET_KEY', '')
-    if not current_key or len(current_key) < 16:
-        os.environ['SECRET_KEY'] = 'REDACTED'
-
+    import hashlib
+    import secrets
     from config import INSECURE_SECRET_KEYS, Config, ProductionConfig
-    if os.getenv('SECRET_KEY') in INSECURE_SECRET_KEYS:
-        secure_key = 'REDACTED'
-        os.environ['SECRET_KEY'] = secure_key
+
+    current_key = os.getenv('SECRET_KEY', '')
+    if not current_key or len(current_key) < 16 or current_key in INSECURE_SECRET_KEYS:
+        # If SECRET_KEY is not explicitly defined in Vercel settings (or is an insecure placeholder),
+        # derive a strong, deployment-specific persistent key from the deployment's private DATABASE_URL
+        # so all serverless lambdas share the same key without dropping sessions or exposing secrets.
+        db_url = os.getenv('DATABASE_URL', '')
+        if db_url:
+            os.environ['SECRET_KEY'] = hashlib.sha256((db_url + ':dailydrop-app-secret-salt-2026').encode('utf-8')).hexdigest()
+        else:
+            os.environ['SECRET_KEY'] = secrets.token_hex(32)
     
-    Config.SECRET_KEY = os.environ['SECRET_KEY']
-    ProductionConfig.SECRET_KEY = os.environ['SECRET_KEY']
+    if os.getenv('SECRET_KEY'):
+        Config.SECRET_KEY = os.environ['SECRET_KEY']
+        ProductionConfig.SECRET_KEY = os.environ['SECRET_KEY']
 
     os.environ['DISABLE_FILE_UPLOADS'] = 'true'
     os.environ['VERCEL'] = '1'
