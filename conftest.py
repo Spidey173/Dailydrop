@@ -83,6 +83,10 @@ def translate_query(query: str) -> str:
     q = re.sub(r'::[a-zA-Z0-9_]+', '', q)
     # Convert CURRENT_DATE - INTERVAL 'x days'
     q = re.sub(r"CURRENT_DATE\s*-\s*INTERVAL\s*'(\d+)\s*days'", r"date('now', '-\1 days')", q, flags=re.IGNORECASE)
+    # Convert NOW() / CURRENT_TIMESTAMP - INTERVAL 'x minutes'
+    q = re.sub(r"(?:NOW\(\)|CURRENT_TIMESTAMP)\s*-\s*INTERVAL\s*'(\d+)\s*minutes'", r"datetime('now', '-\1 minutes')", q, flags=re.IGNORECASE)
+    # Convert NOW() -> datetime('now')
+    q = re.sub(r"\bNOW\(\)", "datetime('now')", q, flags=re.IGNORECASE)
     # Parameter placeholders: %s -> ?
     q = q.replace("%s", "?")
     return q
@@ -99,6 +103,20 @@ class SQLiteCursorWrapper:
     def execute(self, sql: str, params=None):
         with _SQLITE_LOCK:
             translated = translate_query(sql)
+            if '= ANY(?)' in translated and params:
+                new_params = []
+                for p in params:
+                    if isinstance(p, (list, tuple)):
+                        if len(p) == 0:
+                            translated = translated.replace('= ANY(?)', 'IN (NULL)')
+                        else:
+                            placeholders = ', '.join(['?'] * len(p))
+                            translated = translated.replace('= ANY(?)', f'IN ({placeholders})')
+                            new_params.extend(p)
+                    else:
+                        new_params.append(p)
+                params = tuple(new_params)
+
             statements = [s.strip() for s in translated.split(';') if s.strip()]
             if not statements:
                 return self
@@ -302,7 +320,8 @@ def _seed_test_database():
             retry_count INTEGER DEFAULT 0,
             error_message TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            processed_at TIMESTAMP
+            processed_at TIMESTAMP,
+            claimed_at TIMESTAMP
         );
     ''')
 
@@ -514,6 +533,8 @@ from services.redis_service import RedisService, _LUA_DECREMENT_STOCK, _LUA_ROLL
 from services.task_service import TaskService
 
 _MOCK_REDIS = MockRedisClient()
+RedisService._real_get_client = RedisService.get_client
+RedisService._real_get_raw_client = RedisService.get_raw_client
 RedisService._client = _MOCK_REDIS
 RedisService._raw_client = _MOCK_REDIS
 RedisService._decr_script = _MOCK_REDIS.register_script(_LUA_DECREMENT_STOCK)

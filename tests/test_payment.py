@@ -58,6 +58,31 @@ def test_payment_signature_verification():
     assert PaymentService.verify_payment_signature(order_id, payment_id, "invalid_tampered_sig") is False
 
 
+def test_demo_payment_signature_flag_gating(monkeypatch):
+    """Verify demo_auto_verified signature is gated by DEMO_PAYMENTS env var."""
+    key_secret = "test_key_secret_flag_gating_777"
+    Config.RAZORPAY_KEY_SECRET = key_secret
+    order_id = "order_demo_flag_123"
+    payment_id = "pay_demo_flag_123"
+    demo_sig = f"demo_auto_verified_{order_id}"
+
+    # Compute valid real HMAC signature
+    msg = f"{order_id}|{payment_id}".encode("utf-8")
+    real_sig = hmac.new(key_secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+
+    # 1. With DEMO_PAYMENTS off (default)
+    monkeypatch.setenv("DEMO_PAYMENTS", "false")
+    Config.DEMO_PAYMENTS = False
+    assert PaymentService.verify_payment_signature(order_id, payment_id, demo_sig) is False
+    assert PaymentService.verify_payment_signature(order_id, payment_id, real_sig) is True
+
+    # 2. With DEMO_PAYMENTS on
+    monkeypatch.setenv("DEMO_PAYMENTS", "true")
+    Config.DEMO_PAYMENTS = True
+    assert PaymentService.verify_payment_signature(order_id, payment_id, demo_sig) is True
+    assert PaymentService.verify_payment_signature(order_id, payment_id, real_sig) is True
+
+
 def test_payment_routes_require_login():
     """Test payment endpoints reject unauthenticated users."""
     app = create_app('testing')
@@ -67,23 +92,55 @@ def test_payment_routes_require_login():
         assert resp.status_code == 302
         assert '/login' in resp.headers.get('Location', '')
 
-        # POST /api/v1/payment/create-order requires login
+        # POST /api/v1/payment/create-order requires login (without products payload)
         resp = client.post('/api/v1/payment/create-order', json={})
-        assert resp.status_code in [302, 401]
+        assert resp.status_code == 401
+
+        # POST /api/v1/payment/create-order requires login (with products payload)
+        resp_products = client.post('/api/v1/payment/create-order', json={
+            'products': [{'id': 1, 'name': 'Milk', 'price': 50.0, 'quantity': 1}]
+        })
+        assert resp_products.status_code == 401
 
         # POST /api/v1/payment/verify requires login
         resp = client.post('/api/v1/payment/verify', json={})
-        assert resp.status_code in [302, 401]
+        assert resp.status_code == 401
 
 
 def test_api_create_order_minimum_amount():
     """Test /api/create-order rejects amounts under 100 paise (HTTP 400)."""
     app = create_app('testing')
     with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess['user_id'] = 1
+            sess['user_role'] = 'customer'
         resp = client.post('/api/create-order', json={'amount': 50, 'currency': 'INR'})
         assert resp.status_code == 400
         data = resp.get_json()
         assert "100 paise" in (data.get('message', '') or data.get('error', ''))
+
+
+def test_api_create_order_authenticated_succeeds(monkeypatch):
+    """Test /api/create-order succeeds when user is authenticated."""
+    from unittest.mock import MagicMock
+    from services.payment_service import PaymentService
+    app = create_app('testing')
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess['user_id'] = 1
+            sess['name'] = 'Auth Tester'
+            sess['user_role'] = 'customer'
+
+        mock_create = MagicMock(return_value=(True, 'Order created', {'id': 'order_auth_test_123', 'amount': 25000, 'currency': 'INR'}, 200))
+        monkeypatch.setattr(PaymentService, 'create_order', mock_create)
+
+        resp = client.post('/api/v1/payment/create-order', json={
+            'amount': 25000,
+            'currency': 'INR'
+        })
+        assert resp.status_code == 200
+        assert resp.get_json().get('success') is True
+        assert resp.get_json().get('order_id') == 'order_auth_test_123'
 
 
 def test_api_verify_payment_validation():

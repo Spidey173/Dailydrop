@@ -34,6 +34,7 @@ def payment() -> str:
 
 @cart_bp.route('/api/create-order', methods=['POST'], endpoint='api_create_order')
 @cart_bp.route('/api/v1/payment/create-order', methods=['POST'], endpoint='api_create_razorpay_order')
+@require_login
 def api_create_order() -> Tuple[Any, int]:
     """
     Initialize a Razorpay order.
@@ -54,12 +55,6 @@ def api_create_order() -> Tuple[Any, int]:
             return jsonify(cached_resp), (status_code or 200)
 
     data = request.get_json(silent=True) or {}
-
-    # Check unauthenticated access when no order data or products
-    if 'user_id' not in session and 'amount' not in data and 'products' not in data:
-        if idempotency_key:
-            IdempotencyService.release(idempotency_key)
-        return jsonify({'success': False, 'error': 'Unauthorized', 'message': 'Authentication required. Please log in.'}), 401
 
     products = data.get('products')
     currency = data.get('currency', 'INR')
@@ -176,6 +171,7 @@ def api_create_order() -> Tuple[Any, int]:
 
 @cart_bp.route('/api/verify-payment', methods=['POST'], endpoint='api_verify_payment')
 @cart_bp.route('/api/v1/payment/verify', methods=['POST'], endpoint='api_verify_razorpay_payment')
+@require_login
 def api_verify_payment() -> Tuple[Any, int]:
     """
     Cryptographically verify Razorpay payment signature and persist order.
@@ -360,7 +356,39 @@ def api_verify_payment() -> Tuple[Any, int]:
     if not success:
         if idempotency_key:
             IdempotencyService.release(idempotency_key)
-        return jsonify({'success': False, 'error': message, 'message': message}), 500
+
+        # Payment was captured, but order could not be fulfilled (e.g. stock exhausted).
+        # Atomically record a REFUND_REQUIRED event in the outbox so financial reconciliation
+        # can process the refund reliably.
+        from services.outbox_service import OutboxService
+        try:
+            with get_db_connection() as conn:
+                with conn.cursor() as cursor:
+                    OutboxService.record_event(
+                        cursor=cursor,
+                        event_type='REFUND_REQUIRED',
+                        aggregate_type='payment',
+                        aggregate_id=razorpay_payment_id,
+                        payload={
+                            'payment_id': razorpay_payment_id,
+                            'razorpay_order_id': razorpay_order_id,
+                            'user_id': user_id,
+                            'amount': final_total,
+                            'reason': message or 'Post-payment order persistence failed',
+                            'products': products
+                        }
+                    )
+        except Exception as outbox_err:
+            logger.error(f"Failed to record REFUND_REQUIRED outbox event for payment {razorpay_payment_id}: {outbox_err}")
+
+        return jsonify({
+            'success': False,
+            'refund_status': 'INITIATED',
+            'payment_id': razorpay_payment_id,
+            'razorpay_order_id': razorpay_order_id,
+            'error': message,
+            'message': f"Payment captured, but order could not be fulfilled: {message}. An automated full refund has been requested."
+        }), 422
 
     try:
         delete_pending_order(razorpay_order_id)
@@ -490,8 +518,28 @@ def api_razorpay_webhook() -> Tuple[Any, int]:
                         logger.info(f"Webhook: Successfully recovered disconnected customer order #{rec_order_id} for user #{u_id}")
                         return jsonify({'status': 'order_recovered', 'order_id': rec_order_id}), 200
                     else:
-                        logger.error(f"Webhook: Failed to recover order from pending: {rec_msg}")
-                        return jsonify({'status': 'recovery_failed', 'error': rec_msg}), 500
+                        from services.outbox_service import OutboxService
+                        try:
+                            with get_db_connection() as conn:
+                                with conn.cursor() as cursor:
+                                    OutboxService.record_event(
+                                        cursor=cursor,
+                                        event_type='REFUND_REQUIRED',
+                                        aggregate_type='payment',
+                                        aggregate_id=rzp_payment_id or rzp_order_id,
+                                        payload={
+                                            'payment_id': rzp_payment_id or rzp_order_id,
+                                            'razorpay_order_id': rzp_order_id,
+                                            'user_id': u_id,
+                                            'amount': float(pending.get('total_amount', 0.0)),
+                                            'reason': rec_msg or 'Webhook order creation failed',
+                                            'products': pending.get('products_data')
+                                        }
+                                    )
+                        except Exception as outbox_err:
+                            logger.error(f"Webhook: Failed to record REFUND_REQUIRED event: {outbox_err}")
+                        logger.error(f"Webhook: Failed to recover order from pending: {rec_msg}. Recorded REFUND_REQUIRED event.")
+                        return jsonify({'status': 'recovery_failed', 'refund_required': True, 'error': rec_msg}), 500
 
     elif event_type == 'payment.failed':
         # Safely log payment failure without regressing completed orders
@@ -579,10 +627,29 @@ def orders() -> str:
     return render_template('orders.html', orders=user_orders)
 
 
-@cart_bp.route('/api/v1/orders/<int:order_id>/status', methods=['GET', 'POST'], endpoint='api_order_status')
+@cart_bp.route('/api/v1/orders/<int:order_id>/status', methods=['GET'], endpoint='api_order_status')
 @require_login
 def api_order_status(order_id: int):
-    """Return live 10-minute fulfillment status and auto-sync delivered state."""
+    """Return live 10-minute fulfillment status (strictly read-only)."""
+    user_id = session.get('user_id')
+    order = OrderService.get_order_by_id(order_id)
+    if not order or order.get('user_id') != user_id:
+        return jsonify({'success': False, 'message': 'Order not found'}), 404
+
+    tracking = OrderService.get_delivery_tracking(order.get('order_date'), order.get('status'), order_id=order_id)
+
+    return jsonify({
+        'success': True,
+        'order_id': order_id,
+        'status': order.get('status'),
+        'tracking': tracking
+    }), 200
+
+
+@cart_bp.route('/api/v1/orders/<int:order_id>/delivery-sync', methods=['POST'], endpoint='api_order_delivery_sync')
+@require_login
+def api_order_delivery_sync(order_id: int):
+    """Explicitly synchronize and transition order status to Delivered once delivery window elapses."""
     user_id = session.get('user_id')
     order = OrderService.get_order_by_id(order_id)
     if not order or order.get('user_id') != user_id:

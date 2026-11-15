@@ -8,6 +8,7 @@ Tests for DailyDrop Distributed Architecture & Production Upgrades:
 """
 
 import uuid
+from datetime import datetime, timezone, timedelta
 import pytest
 from services.redis_service import RedisService
 from services.idempotency_service import IdempotencyService
@@ -23,6 +24,44 @@ def client():
     app.config['WTF_CSRF_ENABLED'] = False
     with app.test_client() as c:
         yield c
+
+
+def test_redis_service_unmocked_methods_have_no_name_error():
+    """Verify that unmocked get_client() and get_raw_client() do not raise NameError due to missing imports."""
+    from config import Config
+    from services.redis_service import RedisService
+
+    orig_enabled = Config.REDIS_ENABLED
+    orig_url = Config.REDIS_URL
+    orig_client = RedisService._client
+    orig_raw_client = RedisService._raw_client
+    orig_pool = RedisService._pool
+    orig_raw_pool = RedisService._raw_pool
+    orig_fail = RedisService._last_failure_time
+    try:
+        RedisService._client = None
+        RedisService._raw_client = None
+        RedisService._pool = None
+        RedisService._raw_pool = None
+        RedisService._last_failure_time = 0.0
+        Config.REDIS_ENABLED = True
+        Config.REDIS_URL = 'redis://127.0.0.1:9999/0'
+
+        # Pointed at unreachable port; must return None or fail with connection error, NEVER NameError
+        client = RedisService._real_get_client()
+        assert client is None
+
+        RedisService._last_failure_time = 0.0
+        raw_client = RedisService._real_get_raw_client()
+        assert raw_client is None
+    finally:
+        RedisService._client = orig_client
+        RedisService._raw_client = orig_raw_client
+        RedisService._pool = orig_pool
+        RedisService._raw_pool = orig_raw_pool
+        RedisService._last_failure_time = orig_fail
+        Config.REDIS_ENABLED = orig_enabled
+        Config.REDIS_URL = orig_url
 
 
 class TestFlashSaleConcurrency:
@@ -235,3 +274,42 @@ class TestTransactionalOutboxAndAsyncQueue:
 
         enqueued_stock = TaskService.enqueue_low_stock_check([1, 2])
         assert enqueued_stock is True
+
+    def test_outbox_stale_claim_recovery(self):
+        """
+        Verify that claim_pending_events re-claims stale IN_PROGRESS events
+        whose claimed_at is older than 10 minutes, but ignores fresh IN_PROGRESS events.
+        """
+        now = datetime.now(timezone.utc)
+        stale_time = now - timedelta(minutes=15)
+        fresh_time = now - timedelta(minutes=2)
+
+        stale_event_id = f"evt_stale_{uuid.uuid4().hex[:8]}"
+        fresh_event_id = f"evt_fresh_{uuid.uuid4().hex[:8]}"
+
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                # Insert stale IN_PROGRESS event (claimed 15m ago)
+                cursor.execute(
+                    """
+                    INSERT INTO outbox_events (event_id, event_type, aggregate_type, aggregate_id, payload, status, claimed_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (stale_event_id, 'TEST_EVENT', 'order', '101', '{"test": 1}', 'IN_PROGRESS', stale_time)
+                )
+                # Insert fresh IN_PROGRESS event (claimed 2m ago)
+                cursor.execute(
+                    """
+                    INSERT INTO outbox_events (event_id, event_type, aggregate_type, aggregate_id, payload, status, claimed_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (fresh_event_id, 'TEST_EVENT', 'order', '102', '{"test": 2}', 'IN_PROGRESS', fresh_time)
+                )
+
+        # Claim events
+        claimed = OutboxService.claim_pending_events(limit=50)
+        claimed_ids = [e['event_id'] for e in claimed]
+
+        # Stale event MUST be re-claimed; fresh event MUST NOT be re-claimed
+        assert stale_event_id in claimed_ids, "Stale IN_PROGRESS event was not re-claimed!"
+        assert fresh_event_id not in claimed_ids, "Fresh IN_PROGRESS event was incorrectly re-claimed!"
