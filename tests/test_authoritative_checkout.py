@@ -22,9 +22,8 @@ import threading
 import pytest
 from app import create_app
 from config import Config
-from database import (
-    add_product, get_product_by_id, save_pending_order
-)
+from repositories.product_repository import add_product, get_product_by_id
+from repositories.order_repository import save_pending_order
 from services.order_service import OrderService
 from services.payment_service import PaymentService
 from utils import SanitizingLogFormatter
@@ -87,7 +86,7 @@ def test_forged_prices_overridden_by_catalog():
     assert success is True
     assert order_id is not None
 
-    from database import get_order_items
+    from repositories.order_repository import get_order_items
     items = get_order_items(order_id)
     assert len(items) == 1
     assert items[0]['price'] == 250.00
@@ -163,6 +162,7 @@ def test_insufficient_stock_rollback():
 
 # ==================== 4. Concurrent Checkout Atomicity ====================
 
+@pytest.mark.postgres
 def test_concurrent_checkout_stock_protection():
     """Simulate two racing threads buying the last unit of stock: exactly one succeeds."""
     prod_id = add_product(
@@ -222,7 +222,7 @@ def test_verify_payment_invalid_signature(auth_client):
 
 def test_verify_payment_mismatched_user(test_app):
     """Payment verification must reject if pending order belongs to a different user (HTTP 403)."""
-    from database import get_user_by_email
+    from repositories.user_repository import get_user_by_email
     key_secret = "test_key_secret_for_mismatch"
     Config.RAZORPAY_KEY_SECRET = key_secret
 
@@ -240,7 +240,7 @@ def test_verify_payment_mismatched_user(test_app):
         full_name='Victim User',
         phone_number='9876543210',
         address='Victim Rd',
-        products=[{"name": "Tea", "price": 50.0, "quantity": 1}],
+        products=[{"product_id": 250, "name": "Tea", "price": 50.0, "quantity": 1}],
         total_amount=50.0
     )
 
@@ -301,7 +301,7 @@ def test_webhook_does_not_regress_shipped_order(test_app):
         full_name='Shipped Customer',
         phone_number='9876543210',
         address='Shipped Lane',
-        products=[{"name": "Tea", "price": 50.0, "quantity": 1}],
+        products=[{"product_id": 250, "name": "Tea", "price": 50.0, "quantity": 1}],
         total_amount=50.0,
         payment_method='Razorpay',
         payment_id='pay_already_shipped_111',
@@ -353,7 +353,7 @@ def test_order_status_state_machine():
         full_name='FSM Tester',
         phone_number='9876543210',
         address='FSM Way',
-        products=[{"name": "Tea", "price": 50.0, "quantity": 1}],
+        products=[{"product_id": 250, "name": "Tea", "price": 50.0, "quantity": 1}],
         total_amount=50.0,
         payment_method='COD',
         status='Processing'

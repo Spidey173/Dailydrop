@@ -1,3 +1,7 @@
+"""
+DailyDrop Vercel Serverless WSGI Production Entrypoint.
+Handles serverless request routing, environment bootstrapping, and WSGI application handling.
+"""
 import sys
 import os
 import mimetypes
