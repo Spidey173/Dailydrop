@@ -18,7 +18,7 @@ from core.database import get_db_connection
 from psycopg2.extras import RealDictCursor
 
 ANALYTICS_DIR = os.path.dirname(os.path.abspath(__file__))
-SQL_DIR = os.path.join(ANALYTICS_DIR, 'sql')
+SQL_DIR = os.path.join(ANALYTICS_DIR, "sql")
 
 
 def run_suite():
@@ -46,12 +46,12 @@ def run_suite():
 
             # 2. Execute SQL query suite
             sql_files: List[Tuple[str, str]] = [
-                ('01_executive_kpis.sql', '📈 Executive Revenue & Monthly MoM Growth KPIs'),
-                ('02_customer_rfm_segmentation.sql', '🎯 Customer RFM Segmentation & Lifecycle Clusters'),
-                ('03_monthly_cohort_retention.sql', '🔄 Monthly Cohort Retention Heatmap Analysis'),
-                ('04_market_basket_analysis.sql', '🛒 Market Basket Analysis & Product Co-Purchases'),
-                ('05_dispatch_and_sla_logistics.sql', '⚡ Quick-Commerce 10-Minute SLA & Hourly Rush Analysis'),
-                ('06_abc_inventory_pareto.sql', '📦 ABC Inventory Classification (Pareto 80/20 Rule)')
+                ("01_executive_kpis.sql", "📈 Executive Revenue & Monthly MoM Growth KPIs"),
+                ("02_customer_rfm_segmentation.sql", "🎯 Customer RFM Segmentation & Lifecycle Clusters"),
+                ("03_monthly_cohort_retention.sql", "🔄 Monthly Cohort Retention Heatmap Analysis"),
+                ("04_market_basket_analysis.sql", "🛒 Market Basket Analysis & Product Co-Purchases"),
+                ("05_dispatch_and_sla_logistics.sql", "⚡ Quick-Commerce 10-Minute SLA & Hourly Rush Analysis"),
+                ("06_abc_inventory_pareto.sql", "📦 ABC Inventory Classification (Pareto 80/20 Rule)"),
             ]
 
             report_sections = []
@@ -61,17 +61,15 @@ def run_suite():
                 if not os.path.exists(filepath):
                     continue
 
-                with open(filepath, 'r', encoding='utf-8') as f:
+                with open(filepath, "r", encoding="utf-8") as f:
                     query = f.read()
 
                 print(f"\n{title}")
                 print("=" * 80)
 
                 # Clean comments
-                cleaned_query = "\n".join(
-                    line for line in query.splitlines() if not line.strip().startswith('--')
-                )
-                sub_queries = [q.strip() for q in cleaned_query.split(';') if q.strip()]
+                cleaned_query = "\n".join(line for line in query.splitlines() if not line.strip().startswith("--"))
+                sub_queries = [q.strip() for q in cleaned_query.split(";") if q.strip()]
 
                 for idx, sq in enumerate(sub_queries):
                     try:
@@ -88,17 +86,12 @@ def run_suite():
 
                         # Markdown formatting
                         headers = list(res_df.columns)
-                        col_widths = {
-                            h: max(len(str(h)), *(len(str(v)) for v in res_df[h].head(15)))
-                            for h in headers
-                        }
+                        col_widths = {h: max(len(str(h)), *(len(str(v)) for v in res_df[h].head(15))) for h in headers}
                         header_row = "| " + " | ".join(str(h).ljust(col_widths[h]) for h in headers) + " |"
                         separator_row = "| " + " | ".join("-" * col_widths[h] for h in headers) + " |"
                         data_rows = []
                         for _, r in res_df.head(15).iterrows():
-                            data_rows.append(
-                                "| " + " | ".join(str(r[h]).ljust(col_widths[h]) for h in headers) + " |"
-                            )
+                            data_rows.append("| " + " | ".join(str(r[h]).ljust(col_widths[h]) for h in headers) + " |")
                         md_table = "\n".join([header_row, separator_row] + data_rows)
 
                         report_sections.append(f"### {title}\n\n```sql\n{sq}\n```\n\n{md_table}\n\n")
@@ -106,10 +99,12 @@ def run_suite():
                         print(f"Error executing sub-query {idx+1}: {e}")
 
     # Write Markdown summary report
-    report_path = os.path.join(ANALYTICS_DIR, 'ANALYSIS_RESULTS.md')
-    with open(report_path, 'w', encoding='utf-8') as f:
+    report_path = os.path.join(ANALYTICS_DIR, "ANALYSIS_RESULTS.md")
+    with open(report_path, "w", encoding="utf-8") as f:
         f.write("# 🛒 DailyDrop E-Commerce & Quick-Commerce Data Analytics Report\n\n")
-        f.write(f"Generated on {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')} using **Neon PostgreSQL** cloud engine.\n\n")
+        f.write(
+            f"Generated on {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')} using **Neon PostgreSQL** cloud engine.\n\n"
+        )
         f.write("".join(report_sections))
 
     print("\n" + "=" * 80)
@@ -117,5 +112,5 @@ def run_suite():
     print("=" * 80)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     run_suite()

@@ -2,6 +2,7 @@
 Order persistence service.
 Handles database persistence of orders and normalized relational order_items.
 """
+
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -23,17 +24,17 @@ class OrderPersistenceService:
         products_json: str,
         authoritative_total: float,
         status: str,
-        payment_method: str = 'COD',
+        payment_method: str = "COD",
         payment_id: Optional[str] = None,
-        city: Optional[str] = 'Bangalore',
-        delivery_duration_minutes: Optional[float] = 7.5
+        city: Optional[str] = "Bangalore",
+        delivery_duration_minutes: Optional[float] = 7.5,
     ) -> int:
         """
         Inserts the master order record deterministically in a single statement.
         Returns:
             order_id (int)
         """
-        target_city = city or 'Bangalore'
+        target_city = city or "Bangalore"
         duration = float(delivery_duration_minutes) if delivery_duration_minutes else 7.5
 
         cursor.execute(
@@ -57,19 +58,14 @@ class OrderPersistenceService:
                 authoritative_total,
                 status,
                 payment_method,
-                payment_id
-            )
+                payment_id,
+            ),
         )
         order_row = cursor.fetchone()
-        return order_row['order_id'] if isinstance(order_row, dict) else order_row[0]
+        return order_row["order_id"] if isinstance(order_row, dict) else order_row[0]
 
     @classmethod
-    def persist_order_items(
-        cls,
-        cursor: Any,
-        order_id: int,
-        resolved_items: List[Dict[str, Any]]
-    ) -> None:
+    def persist_order_items(cls, cursor: Any, order_id: int, resolved_items: List[Dict[str, Any]]) -> None:
         """Inserts normalized relational rows into order_items table."""
         for r_item in resolved_items:
             cursor.execute(
@@ -79,11 +75,11 @@ class OrderPersistenceService:
                 """,
                 (
                     order_id,
-                    r_item['product_id'],
-                    r_item['name'],
-                    r_item['price'],
-                    r_item['quantity'],
-                    r_item['image'],
-                    r_item['subtotal']
-                )
+                    r_item["product_id"],
+                    r_item["name"],
+                    r_item["price"],
+                    r_item["quantity"],
+                    r_item["image"],
+                    r_item["subtotal"],
+                ),
             )

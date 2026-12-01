@@ -17,14 +17,17 @@ from services.task_service import TaskService
 from app import create_app
 from core.database import get_db_connection
 from repositories.product_repository import (
-    get_all_products, get_product_by_id, update_product_stock, clear_product_cache
+    get_all_products,
+    get_product_by_id,
+    update_product_stock,
+    clear_product_cache,
 )
 
 
 @pytest.fixture
 def client():
-    app = create_app('testing')
-    app.config['WTF_CSRF_ENABLED'] = False
+    app = create_app("testing")
+    app.config["WTF_CSRF_ENABLED"] = False
     with app.test_client() as c:
         yield c
 
@@ -48,7 +51,7 @@ def test_redis_service_unmocked_methods_have_no_name_error():
         RedisService._raw_pool = None
         RedisService._last_failure_time = 0.0
         Config.REDIS_ENABLED = True
-        Config.REDIS_URL = 'redis://127.0.0.1:9999/0'
+        Config.REDIS_URL = "redis://127.0.0.1:9999/0"
 
         # Pointed at unreachable port; must return None or fail with connection error, NEVER NameError
         client = RedisService._real_get_client()
@@ -74,7 +77,7 @@ class TestFlashSaleConcurrency:
         """Test atomic decrement via Redis Lua script."""
         test_pid = 88001
         RedisService.set_stock(test_pid, 10)
-        
+
         # Decrement 3 units
         success, msg, rem = RedisService.atomic_decrement_stock(test_pid, 3)
         assert success is True
@@ -131,18 +134,18 @@ class TestIdempotencyService:
         can_proceed2, resp2, status2 = IdempotencyService.acquire(key, user_id=1)
         assert can_proceed2 is False
         assert status2 == 409
-        assert resp2['error'] == 'Conflict'
+        assert resp2["error"] == "Conflict"
 
         # 3. Complete the request
-        mock_response = {'success': True, 'order_id': 999, 'message': 'Order placed successfully'}
+        mock_response = {"success": True, "order_id": 999, "message": "Order placed successfully"}
         IdempotencyService.complete(key, mock_response, status_code=200)
 
         # 4. Third acquire: should detect COMPLETED and replay cached response without re-executing
         can_proceed3, resp3, status3 = IdempotencyService.acquire(key, user_id=1)
         assert can_proceed3 is False
         assert status3 == 200
-        assert resp3['order_id'] == 999
-        assert resp3['success'] is True
+        assert resp3["order_id"] == 999
+        assert resp3["success"] is True
 
         # Cleanup
         IdempotencyService.release(key)
@@ -151,37 +154,35 @@ class TestIdempotencyService:
         """Test HTTP endpoint behavior when sending Idempotency-Key header on checkout."""
         # Log in customer session
         with client.session_transaction() as sess:
-            sess['user_id'] = 2
-            sess['name'] = 'Demo Customer'
-            sess['email'] = 'demo_dailydrop@gmail.com'
+            sess["user_id"] = 2
+            sess["name"] = "Demo Customer"
+            sess["email"] = "demo_dailydrop@gmail.com"
 
         idempotency_key = f"key_{uuid.uuid4().hex}"
         order_payload = {
-            'full_name': 'Demo Customer',
-            'phone_number': '9876543210',
-            'address': '42 Test Way, Floor 3',
-            'payment_method': 'COD',
-            'products': [
-                {'product_id': 1, 'name': 'Fresh Milk', 'price': 60.0, 'quantity': 1}
-            ]
+            "full_name": "Demo Customer",
+            "phone_number": "9876543210",
+            "address": "42 Test Way, Floor 3",
+            "payment_method": "COD",
+            "products": [{"product_id": 1, "name": "Fresh Milk", "price": 60.0, "quantity": 1}],
         }
 
-        headers = {'Idempotency-Key': idempotency_key}
+        headers = {"Idempotency-Key": idempotency_key}
 
         # First checkout attempt
-        res1 = client.post('/place_order', json=order_payload, headers=headers)
+        res1 = client.post("/place_order", json=order_payload, headers=headers)
         assert res1.status_code == 200
         data1 = res1.get_json()
-        assert data1['success'] is True
-        order_id_1 = data1['order_id']
+        assert data1["success"] is True
+        order_id_1 = data1["order_id"]
 
         # Second checkout attempt with EXACT same Idempotency-Key (simulating accidental double-click)
-        res2 = client.post('/place_order', json=order_payload, headers=headers)
+        res2 = client.post("/place_order", json=order_payload, headers=headers)
         assert res2.status_code == 200
         data2 = res2.get_json()
-        assert data2['success'] is True
+        assert data2["success"] is True
         # Must return the EXACT SAME order_id rather than creating a second duplicate order!
-        assert data2['order_id'] == order_id_1
+        assert data2["order_id"] == order_id_1
 
         # Cleanup
         IdempotencyService.release(idempotency_key)
@@ -200,7 +201,7 @@ class TestReadThroughCatalogCaching:
         assert len(products1) > 0
 
         # Check that Redis contains the cached catalog JSON
-        cached_json = RedisService.get_json('catalog:all_products')
+        cached_json = RedisService.get_json("catalog:all_products")
         assert cached_json is not None
         assert len(cached_json) == len(products1)
 
@@ -213,8 +214,8 @@ class TestReadThroughCatalogCaching:
         prods = get_all_products()
         if not prods:
             return
-        target_pid = prods[0]['product_id']
-        old_stock = prods[0].get('stock', 50)
+        target_pid = prods[0]["product_id"]
+        old_stock = prods[0].get("stock", 50)
         new_stock = old_stock + 5
 
         update_product_stock(target_pid, new_stock)
@@ -225,7 +226,7 @@ class TestReadThroughCatalogCaching:
         # In-memory and Redis catalog should have been invalidated and re-hydrated
         updated_prod = get_product_by_id(target_pid)
         assert updated_prod is not None
-        assert updated_prod['stock'] == new_stock
+        assert updated_prod["stock"] == new_stock
 
 
 class TestTransactionalOutboxAndAsyncQueue:
@@ -240,38 +241,38 @@ class TestTransactionalOutboxAndAsyncQueue:
             with conn.cursor() as cursor:
                 event_id = OutboxService.record_event(
                     cursor=cursor,
-                    event_type='ORDER_CREATED',
-                    aggregate_type='order',
+                    event_type="ORDER_CREATED",
+                    aggregate_type="order",
                     aggregate_id=test_order_id,
-                    payload={'order_id': test_order_id, 'amount': 99.0, 'customer': 'Test User'}
+                    payload={"order_id": test_order_id, "amount": 99.0, "customer": "Test User"},
                 )
 
         assert event_id is not None
-        assert event_id.startswith('evt_')
+        assert event_id.startswith("evt_")
 
         # Fetch pending events
         pending = OutboxService.fetch_pending_events(limit=10)
-        found = [e for e in pending if e['event_id'] == event_id]
+        found = [e for e in pending if e["event_id"] == event_id]
         assert len(found) == 1
-        assert found[0]['event_type'] == 'ORDER_CREATED'
-        assert found[0]['status'] == 'PENDING'
+        assert found[0]["event_type"] == "ORDER_CREATED"
+        assert found[0]["status"] == "PENDING"
 
         # Relay / process event
         OutboxService.mark_processed(event_id)
 
         # Ensure no longer in pending
         pending_after = OutboxService.fetch_pending_events(limit=50)
-        found_after = [e for e in pending_after if e['event_id'] == event_id]
+        found_after = [e for e in pending_after if e["event_id"] == event_id]
         assert len(found_after) == 0
 
     def test_task_queue_dispatch(self):
         """Verify TaskService enqueues background tasks cleanly."""
         enqueued = TaskService.enqueue_order_confirmation(
             order_id=7777,
-            recipient_name='Async Tester',
-            recipient_email='async@dailydrop.com',
+            recipient_name="Async Tester",
+            recipient_email="async@dailydrop.com",
             total_amount=249.0,
-            payment_method='COD'
+            payment_method="COD",
         )
         assert enqueued is True
 
@@ -298,7 +299,7 @@ class TestTransactionalOutboxAndAsyncQueue:
                     INSERT INTO outbox_events (event_id, event_type, aggregate_type, aggregate_id, payload, status, claimed_at)
                     VALUES (%s, %s, %s, %s, %s, %s, %s)
                     """,
-                    (stale_event_id, 'TEST_EVENT', 'order', '101', '{"test": 1}', 'IN_PROGRESS', stale_time)
+                    (stale_event_id, "TEST_EVENT", "order", "101", '{"test": 1}', "IN_PROGRESS", stale_time),
                 )
                 # Insert fresh IN_PROGRESS event (claimed 2m ago)
                 cursor.execute(
@@ -306,12 +307,12 @@ class TestTransactionalOutboxAndAsyncQueue:
                     INSERT INTO outbox_events (event_id, event_type, aggregate_type, aggregate_id, payload, status, claimed_at)
                     VALUES (%s, %s, %s, %s, %s, %s, %s)
                     """,
-                    (fresh_event_id, 'TEST_EVENT', 'order', '102', '{"test": 2}', 'IN_PROGRESS', fresh_time)
+                    (fresh_event_id, "TEST_EVENT", "order", "102", '{"test": 2}', "IN_PROGRESS", fresh_time),
                 )
 
         # Claim events
         claimed = OutboxService.claim_pending_events(limit=50)
-        claimed_ids = [e['event_id'] for e in claimed]
+        claimed_ids = [e["event_id"] for e in claimed]
 
         # Stale event MUST be re-claimed; fresh event MUST NOT be re-claimed
         assert stale_event_id in claimed_ids, "Stale IN_PROGRESS event was not re-claimed!"

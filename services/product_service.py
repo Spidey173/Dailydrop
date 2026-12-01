@@ -1,12 +1,20 @@
 """
 Product service managing catalog retrieval, inventory updates, and product administration.
 """
+
 from typing import Optional, List, Dict, Any, Tuple
 import logging
 from core.database import DatabaseError
 from repositories.product_repository import (
-    get_all_products, get_product_by_id, get_product_by_name, update_product_price,
-    update_product_stock, update_product, add_product, delete_product, get_low_stock_products
+    get_all_products,
+    get_product_by_id,
+    get_product_by_name,
+    update_product_price,
+    update_product_stock,
+    update_product,
+    add_product,
+    delete_product,
+    get_low_stock_products,
 )
 
 logger = logging.getLogger(__name__)
@@ -49,29 +57,29 @@ class ProductService:
     def update_price(product_id: int, price: float) -> Tuple[bool, str]:
         """Update product price."""
         if price <= 0:
-            return False, 'Price must be greater than zero'
+            return False, "Price must be greater than zero"
         try:
             success = update_product_price(product_id, price)
             if success:
-                return True, 'Price updated successfully'
-            return False, 'Product not found'
+                return True, "Price updated successfully"
+            return False, "Product not found"
         except DatabaseError as e:
             logger.error(f"Error updating price for product {product_id}: {e}")
-            return False, 'Failed to update price'
+            return False, "Failed to update price"
 
     @staticmethod
     def update_stock(product_id: int, stock: int) -> Tuple[bool, str]:
         """Update product stock."""
         if stock < 0:
-            return False, 'Stock quantity cannot be negative'
+            return False, "Stock quantity cannot be negative"
         try:
             success = update_product_stock(product_id, stock)
             if success:
-                return True, 'Stock updated successfully'
-            return False, 'Product not found'
+                return True, "Stock updated successfully"
+            return False, "Product not found"
         except DatabaseError as e:
             logger.error(f"Error updating stock for product {product_id}: {e}")
-            return False, 'Failed to update stock'
+            return False, "Failed to update stock"
 
     @staticmethod
     def update_product(product_id: int, **kwargs) -> Tuple[bool, str]:
@@ -79,27 +87,33 @@ class ProductService:
         try:
             success = update_product(product_id, **kwargs)
             if success:
-                return True, 'Product updated successfully'
-            return False, 'Product not found or not modified'
+                return True, "Product updated successfully"
+            return False, "Product not found or not modified"
         except DatabaseError as e:
             logger.error(f"Error updating product {product_id}: {e}")
-            return False, f'Failed to update product: {e}'
+            return False, f"Failed to update product: {e}"
 
     @staticmethod
-    def create_product(name: str, price: float, category: str, subcategory: str = '',
-                       image_path: str = '/static/product-placeholder.svg', description: str = '',
-                       stock: int = 50) -> Tuple[bool, str, Optional[int]]:
+    def create_product(
+        name: str,
+        price: float,
+        category: str,
+        subcategory: str = "",
+        image_path: str = "/static/product-placeholder.svg",
+        description: str = "",
+        stock: int = 50,
+    ) -> Tuple[bool, str, Optional[int]]:
         """Add a new product to catalog."""
         if not name or price <= 0 or not category:
-            return False, 'Invalid product parameters', None
+            return False, "Invalid product parameters", None
         try:
             pid = add_product(name, price, category, subcategory, image_path, description, stock)
             if pid:
-                return True, 'Product added successfully', pid
-            return False, 'Failed to insert product', None
+                return True, "Product added successfully", pid
+            return False, "Failed to insert product", None
         except DatabaseError as e:
             logger.error(f"Error creating product '{name}': {e}")
-            return False, 'Failed to create product', None
+            return False, "Failed to create product", None
 
     @staticmethod
     def remove_product(product_id: int) -> Tuple[bool, str]:
@@ -107,11 +121,11 @@ class ProductService:
         try:
             success = delete_product(product_id)
             if success:
-                return True, 'Product deleted successfully'
-            return False, 'Product not found'
+                return True, "Product deleted successfully"
+            return False, "Product not found"
         except DatabaseError as e:
             logger.error(f"Error deleting product {product_id}: {e}")
-            return False, 'Failed to delete product'
+            return False, "Failed to delete product"
 
     @staticmethod
     def get_low_stock(threshold: int = 10) -> List[Dict[str, Any]]:
@@ -125,16 +139,18 @@ class ProductService:
     @staticmethod
     def search_products(query: str, limit: int = 8) -> List[Dict[str, Any]]:
         """Search products by name, category, and subcategory for live autocomplete."""
-        query = (query or '').strip()
+        query = (query or "").strip()
         if not query:
             return []
         try:
             from core.database import get_db_connection
             from psycopg2.extras import RealDictCursor
+
             with get_db_connection() as conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cursor:
                     search_pattern = f"%{query}%"
-                    cursor.execute('''
+                    cursor.execute(
+                        """
                         SELECT product_id, name, price, category, subcategory, image_path, description, stock
                         FROM products
                         WHERE name ILIKE %s OR category ILIKE %s OR subcategory ILIKE %s OR description ILIKE %s
@@ -146,18 +162,24 @@ class ProductService:
                             END,
                             name ASC
                         LIMIT %s
-                    ''', (
-                        search_pattern, search_pattern, search_pattern, search_pattern,
-                        f"{query}%", search_pattern, limit
-                    ))
+                    """,
+                        (
+                            search_pattern,
+                            search_pattern,
+                            search_pattern,
+                            search_pattern,
+                            f"{query}%",
+                            search_pattern,
+                            limit,
+                        ),
+                    )
                     rows = cursor.fetchall()
                     results = []
                     for r in rows:
                         item = dict(r)
-                        item['price'] = float(item['price']) if item.get('price') is not None else 0.0
+                        item["price"] = float(item["price"]) if item.get("price") is not None else 0.0
                         results.append(item)
                     return results
         except DatabaseError as e:
             logger.error(f"Error searching products for '{query}': {e}")
             return []
-

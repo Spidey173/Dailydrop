@@ -3,6 +3,7 @@ Pytest configuration with ephemeral PostgreSQL + Redis via Testcontainers.
 Runs every test against real Postgres 16 and Redis 7 for 100% dialect fidelity.
 Requires Docker to be running.
 """
+
 import sys
 import os
 import json
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 # =============================================================================
 # Session-scoped Testcontainers: Postgres + Redis
 # =============================================================================
+
 
 @pytest.fixture(scope="session")
 def _postgres_container():
@@ -83,6 +85,7 @@ def _setup_test_infrastructure(_postgres_container, _redis_container):
 
     # --- Initialize database module with real Postgres pool ---
     from core import database
+
     # Close any existing pool
     if database._db_pool and not database._db_pool.closed:
         try:
@@ -101,11 +104,13 @@ def _setup_test_infrastructure(_postgres_container, _redis_container):
 
     # --- Run all migrations (single source of truth for schema) ---
     from migrations.runner import run_migrations
+
     count, versions = run_migrations()
     logger.info(f"Migrations applied: {count} ({versions})")
 
     # --- Seed users and products ---
     from seed import seed_database
+
     seed_database()
 
     # Seed extra test-specific products
@@ -115,15 +120,11 @@ def _setup_test_infrastructure(_postgres_container, _redis_container):
     import redis as redis_lib
     from services.redis_service import RedisService, _LUA_DECREMENT_STOCK, _LUA_ROLLBACK_STOCK
 
-    redis_pool = redis_lib.ConnectionPool.from_url(
-        redis_url, decode_responses=True, max_connections=20
-    )
+    redis_pool = redis_lib.ConnectionPool.from_url(redis_url, decode_responses=True, max_connections=20)
     redis_client = redis_lib.Redis(connection_pool=redis_pool)
     redis_client.ping()
 
-    raw_pool = redis_lib.ConnectionPool.from_url(
-        redis_url, decode_responses=False, max_connections=20
-    )
+    raw_pool = redis_lib.ConnectionPool.from_url(redis_url, decode_responses=False, max_connections=20)
     raw_client = redis_lib.Redis(connection_pool=raw_pool)
 
     # Save original methods so tests can access them (e.g. test_redis_service_unmocked_methods)
@@ -143,6 +144,7 @@ def _setup_test_infrastructure(_postgres_container, _redis_container):
 
     # --- Mock TaskService queue (no real RQ worker needed) ---
     from services.task_service import TaskService
+
     mock_job = MagicMock()
     mock_job.id = "mock_job_test_7777"
     mock_rq_queue = MagicMock()
@@ -154,12 +156,13 @@ def _setup_test_infrastructure(_postgres_container, _redis_container):
         from repositories.product_repository import clear_product_cache, get_all_products
         from repositories.user_repository import clear_user_cache, get_user_by_email
         from repositories.analytics_repository import clear_analytics_cache
+
         clear_product_cache()
         clear_user_cache()
         clear_analytics_cache()
         get_all_products()
-        get_user_by_email('admin_dailydrop@gmail.com')
-        get_user_by_email('demo_dailydrop@gmail.com')
+        get_user_by_email("admin_dailydrop@gmail.com")
+        get_user_by_email("demo_dailydrop@gmail.com")
     except Exception as e:
         logger.warning(f"Warning pre-warming cache: {e}")
 
@@ -179,18 +182,19 @@ def _setup_test_infrastructure(_postgres_container, _redis_container):
 def _seed_test_products():
     """Seed extra products referenced by integration tests."""
     from core.database import get_db_connection
+
     test_products = [
-        ('Organic Tomatoes', 3.99, 'Vegetables', 'Fresh', 50, '/static/fruits-vegetables/tomato.jpg'),
-        ('Whole Milk', 4.50, 'Dairy', 'Milk', 50, '/static/dairy-breakfast/milk.jpg'),
-        ('Apple', 1.50, 'Fruits', 'Fresh', 50, '/static/fruits-vegetables/apples.jpeg'),
-        ('Organic Almonds 500g', 12.50, 'Grocery', 'Dry Fruits', 50, '/static/dairy-breakfast/nut-butter.jpeg'),
-        ('Fresh Avocados 2pk', 6.00, 'Fruits', 'Fresh', 50, '/static/fruits-vegetables/cucumber.jpeg'),
-        ('Basmati Rice 5kg', 450.00, 'Grocery', 'Rice', 50, '/static/grocery/jasmine-rice.jpg'),
-        ('Olive Oil 1L', 600.00, 'Grocery', 'Oils', 50, '/static/grocery/fortune-sunlite-oil.jpeg'),
-        ('Organic Apples 1kg', 120.00, 'Fruits', 'Apples', 50, '/static/fruits-vegetables/green-apple.jpeg'),
-        ('Tea', 50.00, 'Beverages', 'Tea', 50, '/static/dairy-breakfast/red-label.jpg'),
-        ('Brown Bread', 40.00, 'Bakery', 'Bread', 50, '/static/dairy-breakfast/bread.jpg'),
-        ('Tamper Proof Oil', 400.00, 'Grocery', 'Oils', 50, '/static/grocery/fortune-sunlite-oil.jpeg'),
+        ("Organic Tomatoes", 3.99, "Vegetables", "Fresh", 50, "/static/fruits-vegetables/tomato.jpg"),
+        ("Whole Milk", 4.50, "Dairy", "Milk", 50, "/static/dairy-breakfast/milk.jpg"),
+        ("Apple", 1.50, "Fruits", "Fresh", 50, "/static/fruits-vegetables/apples.jpeg"),
+        ("Organic Almonds 500g", 12.50, "Grocery", "Dry Fruits", 50, "/static/dairy-breakfast/nut-butter.jpeg"),
+        ("Fresh Avocados 2pk", 6.00, "Fruits", "Fresh", 50, "/static/fruits-vegetables/cucumber.jpeg"),
+        ("Basmati Rice 5kg", 450.00, "Grocery", "Rice", 50, "/static/grocery/jasmine-rice.jpg"),
+        ("Olive Oil 1L", 600.00, "Grocery", "Oils", 50, "/static/grocery/fortune-sunlite-oil.jpeg"),
+        ("Organic Apples 1kg", 120.00, "Fruits", "Apples", 50, "/static/fruits-vegetables/green-apple.jpeg"),
+        ("Tea", 50.00, "Beverages", "Tea", 50, "/static/dairy-breakfast/red-label.jpg"),
+        ("Brown Bread", 40.00, "Bakery", "Bread", 50, "/static/dairy-breakfast/bread.jpg"),
+        ("Tamper Proof Oil", 400.00, "Grocery", "Oils", 50, "/static/grocery/fortune-sunlite-oil.jpeg"),
     ]
     try:
         with get_db_connection() as conn:
@@ -202,7 +206,7 @@ def _seed_test_products():
                         VALUES (%s, %s, %s, %s, %s, %s, %s)
                         ON CONFLICT DO NOTHING
                         """,
-                        (p_name, p_price, p_cat, p_sub, p_img, 'Test catalog product', p_stk)
+                        (p_name, p_price, p_cat, p_sub, p_img, "Test catalog product", p_stk),
                     )
     except Exception as e:
         logger.warning(f"Warning seeding test products: {e}")
@@ -238,11 +242,7 @@ def _isolate_test():
     # Truncate all data tables (not schema_migrations)
     with get_db_connection() as conn:
         with conn.cursor() as cursor:
-            cursor.execute(
-                "TRUNCATE TABLE {} RESTART IDENTITY CASCADE".format(
-                    ", ".join(_ALL_TABLES)
-                )
-            )
+            cursor.execute("TRUNCATE TABLE {} RESTART IDENTITY CASCADE".format(", ".join(_ALL_TABLES)))
 
     # Flush Redis
     client = RedisService.get_client()
@@ -260,6 +260,7 @@ def _isolate_test():
         from repositories.product_repository import clear_product_cache
         from repositories.user_repository import clear_user_cache
         from repositories.analytics_repository import clear_analytics_cache
+
         clear_product_cache()
         clear_user_cache()
         clear_analytics_cache()
@@ -274,19 +275,19 @@ def _reseed_fixtures():
     from core.database import get_db_connection
     from werkzeug.security import generate_password_hash
 
-    admin_pass = generate_password_hash('Dailydrop@173')
-    demo_pass = generate_password_hash('Demouser@123')
+    admin_pass = generate_password_hash("Dailydrop@173")
+    demo_pass = generate_password_hash("Demouser@123")
 
     with get_db_connection() as conn:
         with conn.cursor() as cursor:
             # Users
             cursor.execute(
                 "INSERT INTO users (name, email, password, role) VALUES (%s, %s, %s, %s) ON CONFLICT (email) DO NOTHING",
-                ('Admin User', 'admin_dailydrop@gmail.com', admin_pass, 'admin')
+                ("Admin User", "admin_dailydrop@gmail.com", admin_pass, "admin"),
             )
             cursor.execute(
                 "INSERT INTO users (name, email, password, role) VALUES (%s, %s, %s, %s) ON CONFLICT (email) DO NOTHING",
-                ('Demo Customer', 'demo_dailydrop@gmail.com', demo_pass, 'customer')
+                ("Demo Customer", "demo_dailydrop@gmail.com", demo_pass, "customer"),
             )
 
     # Seed products from seed file + test-specific products
@@ -297,19 +298,20 @@ def _reseed_fixtures():
 def _seed_products_from_file():
     """Seed catalog products from seeds/products.json."""
     from core.database import get_db_connection
-    json_seed = os.path.join(ROOT_DIR, 'seeds', 'products.json')
-    js_file = os.path.join(ROOT_DIR, 'static', 'js', 'products.js')
+
+    json_seed = os.path.join(ROOT_DIR, "seeds", "products.json")
+    js_file = os.path.join(ROOT_DIR, "static", "js", "products.js")
     seed_file = json_seed if os.path.exists(json_seed) else js_file
     if not os.path.exists(seed_file):
         return
     try:
-        with open(seed_file, 'r', encoding='utf-8') as f:
+        with open(seed_file, "r", encoding="utf-8") as f:
             c = f.read()
-        if seed_file.endswith('.json'):
+        if seed_file.endswith(".json"):
             raw_prods = json.loads(c)
         else:
-            start = c.find('[')
-            end = c.rfind(']') + 1
+            start = c.find("[")
+            end = c.rfind("]") + 1
             raw_prods = json.loads(c[start:end]) if (start != -1 and end != -1) else []
 
         with get_db_connection() as conn:
@@ -324,14 +326,14 @@ def _seed_products_from_file():
                         """,
                         (
                             pid,
-                            p.get('title', 'Product'),
-                            float(p.get('price', 0)),
-                            p.get('category', 'Grocery'),
-                            p.get('subcategory', ''),
-                            p.get('image', '/static/product-placeholder.svg'),
-                            p.get('description', ''),
-                            unique_stock
-                        )
+                            p.get("title", "Product"),
+                            float(p.get("price", 0)),
+                            p.get("category", "Grocery"),
+                            p.get("subcategory", ""),
+                            p.get("image", "/static/product-placeholder.svg"),
+                            p.get("description", ""),
+                            unique_stock,
+                        ),
                     )
                 # Reset sequence to max product_id
                 cursor.execute(

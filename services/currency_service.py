@@ -3,11 +3,12 @@ Currency and financial precision service.
 Guarantees exact Decimal representation for monetary calculations,
 preventing IEEE-754 binary floating-point inaccuracies.
 """
+
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
 from typing import Any, Union
 
-TWO_PLACES = Decimal('0.01')
-ZERO = Decimal('0.00')
+TWO_PLACES = Decimal("0.01")
+ZERO = Decimal("0.00")
 
 
 class CurrencyService:
@@ -45,7 +46,7 @@ class CurrencyService:
         """
         dec_amount = cls.to_decimal(amount)
         # Multiply by 100 and quantize to whole integer
-        paise_dec = (dec_amount * Decimal('100')).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+        paise_dec = (dec_amount * Decimal("100")).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
         return int(paise_dec)
 
     @classmethod
@@ -53,6 +54,6 @@ class CurrencyService:
         """Converts integer paise to exact Decimal Rupees."""
         try:
             int_paise = int(paise)
-            return (Decimal(int_paise) / Decimal('100')).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+            return (Decimal(int_paise) / Decimal("100")).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
         except (ValueError, TypeError):
             raise ValueError(f"Cannot convert paise {repr(paise)} to Decimal")

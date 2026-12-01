@@ -8,6 +8,7 @@ Includes:
 2. Automatic compensating rollback of Redis cache mutations upon any DB commit failure.
 3. Active reconciliation mechanism: re-syncs or evicts Redis cache keys to reflect PostgreSQL truth.
 """
+
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 from services.redis_service import RedisService
@@ -18,7 +19,7 @@ logger = logging.getLogger(__name__)
 class InventoryReservationService:
     """
     Manages multi-tier inventory reservation across Redis and PostgreSQL.
-    
+
     ARCHITECTURAL PRINCIPLE:
     - PostgreSQL is the SINGLE SOURCE OF TRUTH (SSOT).
     - Redis is an ephemeral fast-rejection cache used to protect the relational database
@@ -34,7 +35,7 @@ class InventoryReservationService:
         conn: Any,
         item_quantities: Dict[int, int],
         item_stocks: Optional[Dict[int, int]] = None,
-        item_names: Optional[Dict[int, str]] = None
+        item_names: Optional[Dict[int, str]] = None,
     ) -> Tuple[bool, Optional[str], Dict[int, int]]:
         """
         Reserves inventory across Redis memory (sub-millisecond fast fail)
@@ -54,17 +55,17 @@ class InventoryReservationService:
             else:
                 cursor.execute("SELECT name, stock FROM products WHERE product_id = %s", (r_pid,))
                 p_info = cursor.fetchone()
-                avail_stock = (p_info['stock'] if isinstance(p_info, dict) else p_info[1]) if p_info else None
-                p_name = (p_info['name'] if isinstance(p_info, dict) else p_info[0]) if p_info else f"Product #{r_pid}"
+                avail_stock = (p_info["stock"] if isinstance(p_info, dict) else p_info[1]) if p_info else None
+                p_name = (p_info["name"] if isinstance(p_info, dict) else p_info[0]) if p_info else f"Product #{r_pid}"
 
             success, msg, rem = RedisService.atomic_decrement_stock(
-                product_id=r_pid,
-                quantity=required_qty,
-                fallback_db_stock=avail_stock
+                product_id=r_pid, quantity=required_qty, fallback_db_stock=avail_stock
             )
             if not success:
                 cls.rollback_reservations(redis_decrements)
-                logger.warning(f"[Flash-Sale Fast Reject] Insufficient stock in Redis for '{p_name}' (available {rem}, requested {required_qty})")
+                logger.warning(
+                    f"[Flash-Sale Fast Reject] Insufficient stock in Redis for '{p_name}' (available {rem}, requested {required_qty})"
+                )
                 return False, f"Insufficient stock for '{p_name}'. Only {rem} units left in stock.", redis_decrements
 
             redis_decrements[r_pid] = required_qty
@@ -75,17 +76,23 @@ class InventoryReservationService:
             required_qty = item_quantities[r_pid]
             cursor.execute(
                 "UPDATE products SET stock = stock - %s WHERE product_id = %s AND stock >= %s",
-                (required_qty, r_pid, required_qty)
+                (required_qty, r_pid, required_qty),
             )
             if cursor.rowcount == 0:
                 cursor.execute("SELECT name, stock FROM products WHERE product_id = %s", (r_pid,))
                 p_info = cursor.fetchone()
-                p_name = (p_info['name'] if isinstance(p_info, dict) else p_info[0]) if p_info else f"Product #{r_pid}"
-                avail_stock = (p_info['stock'] if isinstance(p_info, dict) else p_info[1]) if p_info else 0
+                p_name = (p_info["name"] if isinstance(p_info, dict) else p_info[0]) if p_info else f"Product #{r_pid}"
+                avail_stock = (p_info["stock"] if isinstance(p_info, dict) else p_info[1]) if p_info else 0
                 conn.rollback()
                 cls.rollback_reservations(redis_decrements)
-                logger.warning(f"Overselling prevented: Insufficient stock for '{p_name}' (requested {required_qty}, available {avail_stock})")
-                return False, f"Insufficient stock for '{p_name}'. Only {avail_stock} units left in stock.", redis_decrements
+                logger.warning(
+                    f"Overselling prevented: Insufficient stock for '{p_name}' (requested {required_qty}, available {avail_stock})"
+                )
+                return (
+                    False,
+                    f"Insufficient stock for '{p_name}'. Only {avail_stock} units left in stock.",
+                    redis_decrements,
+                )
 
         return True, None, redis_decrements
 
@@ -112,28 +119,28 @@ class InventoryReservationService:
             Dict summarizing checked, drifted, and corrected items.
         """
         if product_ids:
-            format_strings = ','.join(['%s'] * len(product_ids))
-            cursor.execute(f"SELECT product_id, stock FROM products WHERE product_id IN ({format_strings})", tuple(product_ids))
+            format_strings = ",".join(["%s"] * len(product_ids))
+            cursor.execute(
+                f"SELECT product_id, stock FROM products WHERE product_id IN ({format_strings})", tuple(product_ids)
+            )
         else:
             cursor.execute("SELECT product_id, stock FROM products")
 
         db_rows = cursor.fetchall()
-        report = {'checked': 0, 'synced': 0, 'discrepancies': []}
+        report = {"checked": 0, "synced": 0, "discrepancies": []}
 
         for row in db_rows:
-            pid = row['product_id'] if isinstance(row, dict) else row[0]
-            db_stock = row['stock'] if isinstance(row, dict) else row[1]
-            report['checked'] += 1
+            pid = row["product_id"] if isinstance(row, dict) else row[0]
+            db_stock = row["stock"] if isinstance(row, dict) else row[1]
+            report["checked"] += 1
 
             cached_stock = RedisService.get_stock(pid)
             if cached_stock is not None and cached_stock != db_stock:
-                report['discrepancies'].append({
-                    'product_id': pid,
-                    'redis_stock': cached_stock,
-                    'authoritative_db_stock': db_stock
-                })
+                report["discrepancies"].append(
+                    {"product_id": pid, "redis_stock": cached_stock, "authoritative_db_stock": db_stock}
+                )
                 # Re-align Redis to match the authoritative PostgreSQL database
                 RedisService.set_stock(pid, db_stock)
-                report['synced'] += 1
+                report["synced"] += 1
 
         return report

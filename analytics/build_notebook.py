@@ -5,29 +5,31 @@ Script to generate DailyDrop_Analytics_Portfolio.ipynb cleanly.
 import os
 import json
 
-notebook_path = os.path.join(os.path.dirname(__file__), 'notebooks', 'DailyDrop_Analytics_Portfolio.ipynb')
+notebook_path = os.path.join(os.path.dirname(__file__), "notebooks", "DailyDrop_Analytics_Portfolio.ipynb")
 os.makedirs(os.path.dirname(notebook_path), exist_ok=True)
 
 cells = []
 
+
 def add_md(text):
-    cells.append({
-        'cell_type': 'markdown',
-        'metadata': {},
-        'source': text.splitlines(keepends=True)
-    })
+    cells.append({"cell_type": "markdown", "metadata": {}, "source": text.splitlines(keepends=True)})
+
 
 def add_code(code):
-    cells.append({
-        'cell_type': 'code',
-        'execution_count': None,
-        'metadata': {},
-        'outputs': [],
-        'source': code.splitlines(keepends=True)
-    })
+    cells.append(
+        {
+            "cell_type": "code",
+            "execution_count": None,
+            "metadata": {},
+            "outputs": [],
+            "source": code.splitlines(keepends=True),
+        }
+    )
+
 
 # Title & Metadata
-add_md("""# 🛒 DailyDrop E-Commerce & Quick-Commerce: Advanced Data Analytics Portfolio
+add_md(
+    """# 🛒 DailyDrop E-Commerce & Quick-Commerce: Advanced Data Analytics Portfolio
 ### End-to-End Business Intelligence, RFM Segmentation, Cohort Retention, Market Basket & Logistics SLA Analytics
 **Author:** DailyDrop Analytics Engineering Team  
 **Dataset Horizon:** November 2025 – November 2026 (12 Months, 3,281 Orders, 11,851 Line Items)  
@@ -41,7 +43,8 @@ In quick-commerce (10-minute instant delivery), profitability depends on three c
 2. **Customer Retention & Lifecycle Value**: Converting first-time breakfast shoppers into repeat daily buyers.
 3. **10-Minute Delivery SLA Adherence**: Optimizing dark-store packing and rider transit times during peak morning and evening surges.
 
-This project delivers a comprehensive data science and analytics investigation using Python, Pandas, Matplotlib, and SQL window functions.""")
+This project delivers a comprehensive data science and analytics investigation using Python, Pandas, Matplotlib, and SQL window functions."""
+)
 
 # Cell 1: Environment Setup & Library Imports
 add_md("## 1. Environment Setup & Data Ingestion")
@@ -125,10 +128,12 @@ plt.tight_layout()
 plt.show()""")
 
 # Cell 4: Product Category Performance & ABC Inventory Analysis
-add_md("""---
+add_md(
+    """---
 ## 3. Category Mix & ABC Inventory Analysis (80/20 Pareto Principle)
 In retail, the Pareto Principle states that roughly **80% of revenue comes from 20% of catalog SKUs** (Class A).
-Classifying inventory allows dark stores to optimize stock and prevent out-of-stock situations on high-velocity items.""")
+Classifying inventory allows dark stores to optimize stock and prevent out-of-stock situations on high-velocity items."""
+)
 
 add_code("""sku_sales = items_df.groupby(['product_name', 'category']).agg(
     revenue=('line_subtotal', 'sum'),
@@ -265,20 +270,13 @@ add_md("""---
 """)
 
 notebook_content = {
-    'cells': cells,
-    'metadata': {
-        'language_info': {
-            'name': 'python',
-            'version': '3.12'
-        },
-        'orig_nbformat': 4
-    },
-    'nbformat': 4,
-    'nbformat_minor': 2
+    "cells": cells,
+    "metadata": {"language_info": {"name": "python", "version": "3.12"}, "orig_nbformat": 4},
+    "nbformat": 4,
+    "nbformat_minor": 2,
 }
 
-with open(notebook_path, 'w', encoding='utf-8') as f:
+with open(notebook_path, "w", encoding="utf-8") as f:
     json.dump(notebook_content, f, indent=2)
 
 print(f"✅ Generated portfolio notebook at: {notebook_path}")
-

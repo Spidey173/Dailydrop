@@ -17,12 +17,10 @@ Or in burst mode (processes remaining queue and exits):
 import sys
 import os
 import logging
+from core.utils import configure_structured_logging
 from services.redis_service import RedisService
 
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - [%(process)d] - %(name)s - %(levelname)s - %(message)s'
-)
+configure_structured_logging()
 logger = logging.getLogger("dailydrop.worker")
 
 
@@ -58,7 +56,7 @@ def main():
 
         # On macOS and Windows, forking multi-threaded SSL/PostgreSQL connections causes SIGSEGV (signal 11).
         # SimpleWorker executes jobs safely in-process without os.fork().
-        use_simple = sys.platform == 'darwin' or os.name == 'nt' or '--simple' in sys.argv
+        use_simple = sys.platform == "darwin" or os.name == "nt" or "--simple" in sys.argv
         WorkerClass = SimpleWorker if use_simple else Worker
         logger.info(f"Worker engine selected: {WorkerClass.__name__}")
 
@@ -72,6 +70,5 @@ def main():
         sys.exit(1)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
-
