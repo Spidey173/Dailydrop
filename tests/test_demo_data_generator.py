@@ -137,12 +137,12 @@ def test_cohort_retention_decays_monotonically_with_bounded_noise():
         assert len(active_by_cohort_offset[(cohort_ym, 0)]) == size
         for offset in range(1, max_offset + 1):
             curr_active = len(active_by_cohort_offset[(cohort_ym, offset)])
-            assert curr_active <= prev_active, (
-                f"Non-monotonic retention for {cohort_ym} at M{offset}: {curr_active} > {prev_active}"
-            )
+            assert (
+                curr_active <= prev_active
+            ), f"Non-monotonic retention for {cohort_ym} at M{offset}: {curr_active} > {prev_active}"
             rate = curr_active / size
             target = RETENTION_BY_OFFSET[offset]
-            assert abs(rate - target) <= 0.025, (
-                f"Retention noise too large for {cohort_ym} M{offset}: {rate:.3f} vs {target:.3f}"
-            )
+            assert (
+                abs(rate - target) <= 0.025
+            ), f"Retention noise too large for {cohort_ym} M{offset}: {rate:.3f} vs {target:.3f}"
             prev_active = curr_active
