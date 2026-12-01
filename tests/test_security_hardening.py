@@ -9,6 +9,7 @@ Verifies:
 5. Terminal order statuses (Delivered, Cancelled) cannot be reverted.
 6. Cross-user idempotency collisions are blocked with HTTP 409.
 """
+
 import io
 import pytest
 from app import create_app
@@ -22,28 +23,28 @@ from core.database import get_db_connection
 @pytest.fixture
 def auth_client():
     """Client with CSRF enabled and authenticated customer session."""
-    app = create_app('testing')
-    app.config['WTF_CSRF_ENABLED'] = True
+    app = create_app("testing")
+    app.config["WTF_CSRF_ENABLED"] = True
     with app.test_client() as client:
         with client.session_transaction() as sess:
-            sess['user_id'] = 2
-            sess['name'] = 'Demo Customer'
-            sess['email'] = 'demo_dailydrop@gmail.com'
-            sess['user_role'] = 'customer'
+            sess["user_id"] = 2
+            sess["name"] = "Demo Customer"
+            sess["email"] = "demo_dailydrop@gmail.com"
+            sess["user_role"] = "customer"
         yield client
 
 
 @pytest.fixture
 def admin_client():
     """Client with CSRF disabled for focused API validation and admin session."""
-    app = create_app('testing')
-    app.config['WTF_CSRF_ENABLED'] = False
+    app = create_app("testing")
+    app.config["WTF_CSRF_ENABLED"] = False
     with app.test_client() as client:
         with client.session_transaction() as sess:
-            sess['user_id'] = 1
-            sess['name'] = 'Admin User'
-            sess['email'] = 'admin_dailydrop@gmail.com'
-            sess['user_role'] = 'admin'
+            sess["user_id"] = 1
+            sess["name"] = "Admin User"
+            sess["email"] = "admin_dailydrop@gmail.com"
+            sess["user_role"] = "admin"
         yield client
 
 
@@ -51,25 +52,26 @@ def admin_client():
 # 1. Config Validation Tests
 # =========================================================================
 
+
 def test_insecure_secret_key_rejection_in_production():
     """Verify that insecure or placeholder keys fail fast in production."""
     orig_key = ProductionConfig.SECRET_KEY
     orig_db = ProductionConfig.DATABASE_URL
     try:
         # Test placeholder key rejection
-        ProductionConfig.SECRET_KEY = 'change-this-to-a-secure-random-secret-key'
-        ProductionConfig.DATABASE_URL = 'postgresql://localhost/dummy'
+        ProductionConfig.SECRET_KEY = "change-this-to-a-secure-random-secret-key"
+        ProductionConfig.DATABASE_URL = "postgresql://localhost/dummy"
         with pytest.raises(ValueError, match="CRITICAL SECURITY CONFIGURATION ERROR"):
-            ProductionConfig.validate_config('production')
+            ProductionConfig.validate_config("production")
 
         # Test short key rejection
-        ProductionConfig.SECRET_KEY = 'too-short'
+        ProductionConfig.SECRET_KEY = "too-short"
         with pytest.raises(ValueError, match="CRITICAL SECURITY CONFIGURATION ERROR"):
-            ProductionConfig.validate_config('production')
+            ProductionConfig.validate_config("production")
 
         # Test valid strong key
-        ProductionConfig.SECRET_KEY = 'a' * 64
-        assert ProductionConfig.validate_config('production') is True
+        ProductionConfig.SECRET_KEY = "a" * 64
+        assert ProductionConfig.validate_config("production") is True
 
     finally:
         ProductionConfig.SECRET_KEY = orig_key
@@ -80,12 +82,13 @@ def test_serverless_production_fails_fast_on_missing_secret_key():
     """Verify that in Vercel production, missing SECRET_KEY fails fast and does not derive from DATABASE_URL."""
     import os
     from api.index import _init_serverless_app
+
     old_env = dict(os.environ)
     try:
-        os.environ['VERCEL'] = '1'
-        os.environ['FLASK_ENV'] = 'production'
-        os.environ['DATABASE_URL'] = 'postgresql://user:pass@localhost:5432/testdb'
-        os.environ.pop('SECRET_KEY', None)
+        os.environ["VERCEL"] = "1"
+        os.environ["FLASK_ENV"] = "production"
+        os.environ["DATABASE_URL"] = "postgresql://user:pass@localhost:5432/testdb"
+        os.environ.pop("SECRET_KEY", None)
         with pytest.raises(ValueError, match="SECRET_KEY"):
             _init_serverless_app()
     finally:
@@ -98,19 +101,20 @@ def test_serverless_dev_uses_random_key_when_missing():
     import os
     from api.index import _init_serverless_app
     from core.config import Config, ProductionConfig
+
     old_env = dict(os.environ)
     orig_cfg_secret = Config.SECRET_KEY
     orig_prod_secret = ProductionConfig.SECRET_KEY
     orig_cfg_redis = Config.REDIS_ENABLED
     orig_prod_redis = ProductionConfig.REDIS_ENABLED
     try:
-        os.environ['VERCEL'] = '1'
-        os.environ['FLASK_ENV'] = 'development'
-        os.environ['DATABASE_URL'] = 'postgresql://user:pass@localhost:5432/testdb'
-        os.environ.pop('SECRET_KEY', None)
+        os.environ["VERCEL"] = "1"
+        os.environ["FLASK_ENV"] = "development"
+        os.environ["DATABASE_URL"] = "postgresql://user:pass@localhost:5432/testdb"
+        os.environ.pop("SECRET_KEY", None)
         app = _init_serverless_app()
         assert app is not None
-        assert len(os.environ.get('SECRET_KEY', '')) >= 32
+        assert len(os.environ.get("SECRET_KEY", "")) >= 32
     finally:
         os.environ.clear()
         os.environ.update(old_env)
@@ -124,40 +128,45 @@ def test_serverless_dev_uses_random_key_when_missing():
 # 2. CSRF Enforcement Tests
 # =========================================================================
 
+
 def test_csrf_enforcement_blocks_missing_token_on_mutations(auth_client):
     """Verify that mutating endpoints reject requests lacking CSRF token when CSRF is enabled."""
     # POST /place_order without CSRF token
-    res = auth_client.post('/place_order', json={
-        'full_name': 'Test User',
-        'phone_number': '1234567890',
-        'address': 'Test Street',
-        'products': [{'name': 'Milk', 'price': 50.0, 'quantity': 1}]
-    })
+    res = auth_client.post(
+        "/place_order",
+        json={
+            "full_name": "Test User",
+            "phone_number": "1234567890",
+            "address": "Test Street",
+            "products": [{"name": "Milk", "price": 50.0, "quantity": 1}],
+        },
+    )
     assert res.status_code == 400
     data = res.get_json()
-    assert data['success'] is False
-    assert 'CSRF' in data['error']
+    assert data["success"] is False
+    assert "CSRF" in data["error"]
 
     # POST /api/v1/wishlist/toggle without CSRF token
-    res_wish = auth_client.post('/api/v1/wishlist/toggle', json={'product_id': 1})
+    res_wish = auth_client.post("/api/v1/wishlist/toggle", json={"product_id": 1})
     assert res_wish.status_code == 400
     data_wish = res_wish.get_json()
-    assert data_wish['success'] is False
-    assert 'CSRF' in data_wish['error']
+    assert data_wish["success"] is False
+    assert "CSRF" in data_wish["error"]
 
 
 def test_payment_webhook_remains_csrf_exempt(auth_client):
     """Verify that server-to-server Razorpay webhook is CSRF exempt."""
     # Webhook without CSRF should fail on missing signature, NOT on CSRF token
-    res = auth_client.post('/api/v1/payment/webhook', json={'event': 'payment.captured'})
+    res = auth_client.post("/api/v1/payment/webhook", json={"event": "payment.captured"})
     assert res.status_code == 400
     data = res.get_json()
-    assert 'signature' in (data.get('error', '') or data.get('message', '')).lower()
+    assert "signature" in (data.get("error", "") or data.get("message", "")).lower()
 
 
 # =========================================================================
 # 3. Price Tampering Prevention & DB Pricing
 # =========================================================================
+
 
 def test_authoritative_price_resolution_overrides_client_tampering():
     """Verify that client cannot tamper with product price in checkout."""
@@ -173,9 +182,7 @@ def test_authoritative_price_resolution_overrides_client_tampering():
             """)
 
     # Attacker attempts to checkout with price = 0.50 instead of 400.00
-    tampered_cart = [
-        {'id': 8888, 'product_id': 8888, 'name': 'Tamper Proof Oil', 'price': 0.50, 'quantity': 1}
-    ]
+    tampered_cart = [{"id": 8888, "product_id": 8888, "name": "Tamper Proof Oil", "price": 0.50, "quantity": 1}]
 
     success, msg, subtotal, fee, total = PaymentService.calculate_authoritative_total(tampered_cart)
     assert success is True
@@ -183,65 +190,68 @@ def test_authoritative_price_resolution_overrides_client_tampering():
     assert subtotal == 400.0
     assert fee == 30.0
     assert total == 430.0
-    assert tampered_cart[0]['price'] == 400.0
+    assert tampered_cart[0]["price"] == 400.0
 
     # Test OrderService creation preserves authoritative 400.0 price in items
     success, msg, order_id = OrderService.create_order(
         user_id=2,
-        full_name='Security Tester',
-        phone_number='9876543210',
-        address='Test Address',
+        full_name="Security Tester",
+        phone_number="9876543210",
+        address="Test Address",
         products=tampered_cart,
         total_amount=total,
-        payment_method='COD'
+        payment_method="COD",
     )
     assert success is True
     assert order_id is not None
 
     from repositories.order_repository import get_order_items
+
     items = get_order_items(order_id)
     assert len(items) == 1
-    assert float(items[0]['price']) == 400.0
+    assert float(items[0]["price"]) == 400.0
 
 
 # =========================================================================
 # 4. File Upload Extension Restrictions
 # =========================================================================
 
+
 def test_admin_upload_rejects_dangerous_extensions(admin_client):
     """Verify that dangerous file types (.svg, .html, .exe) are rejected."""
     # Attempt uploading an SVG file
     svg_data = io.BytesIO(b"<svg onload='alert(1)'></svg>")
     data = {
-        'name': 'Malicious Product',
-        'price': '99.0',
-        'category': 'Grocery',
-        'stock': '10',
-        'image_file': (svg_data, 'exploit.svg')
+        "name": "Malicious Product",
+        "price": "99.0",
+        "category": "Grocery",
+        "stock": "10",
+        "image_file": (svg_data, "exploit.svg"),
     }
-    res = admin_client.post('/api/v1/admin/products/add', data=data, content_type='multipart/form-data')
+    res = admin_client.post("/api/v1/admin/products/add", data=data, content_type="multipart/form-data")
     assert res.status_code == 400
     res_data = res.get_json()
-    assert res_data['success'] is False
-    assert "Invalid image format" in res_data['error']
+    assert res_data["success"] is False
+    assert "Invalid image format" in res_data["error"]
 
     # Attempt uploading an HTML file
     html_data = io.BytesIO(b"<html><body>XSS</body></html>")
     data_html = {
-        'name': 'HTML Product',
-        'price': '99.0',
-        'category': 'Grocery',
-        'stock': '10',
-        'image_file': (html_data, 'malicious.html')
+        "name": "HTML Product",
+        "price": "99.0",
+        "category": "Grocery",
+        "stock": "10",
+        "image_file": (html_data, "malicious.html"),
     }
-    res_html = admin_client.post('/api/v1/admin/products/add', data=data_html, content_type='multipart/form-data')
+    res_html = admin_client.post("/api/v1/admin/products/add", data=data_html, content_type="multipart/form-data")
     assert res_html.status_code == 400
-    assert "Invalid image format" in res_html.get_json()['error']
+    assert "Invalid image format" in res_html.get_json()["error"]
 
 
 # =========================================================================
 # 5. Terminal Order State Transition Enforcement
 # =========================================================================
+
 
 def test_order_status_terminal_transition_rejection():
     """Verify that orders in Delivered or Cancelled status cannot be modified."""
@@ -256,11 +266,11 @@ def test_order_status_terminal_transition_rejection():
             order_id = cur.fetchone()[0]
 
     # Valid transition to Delivered
-    ok, msg = OrderService.update_status(order_id, 'Delivered')
+    ok, msg = OrderService.update_status(order_id, "Delivered")
     assert ok is True
 
     # Invalid transition from Delivered back to Processing
-    bad_ok, bad_msg = OrderService.update_status(order_id, 'Processing')
+    bad_ok, bad_msg = OrderService.update_status(order_id, "Processing")
     assert bad_ok is False
     assert "Cannot change status of a Delivered order" in bad_msg
 
@@ -268,6 +278,7 @@ def test_order_status_terminal_transition_rejection():
 # =========================================================================
 # 6. Cross-User Idempotency Isolation
 # =========================================================================
+
 
 def test_cross_user_idempotency_collision_prevention():
     """Verify that User B cannot hijack or read cached response of User A's idempotency key."""
@@ -281,22 +292,156 @@ def test_cross_user_idempotency_collision_prevention():
     can_proceed2, resp2, status2 = IdempotencyService.acquire(key, user_id=2)
     assert can_proceed2 is False
     assert status2 == 409
-    assert "belongs to another user" in resp2['message']
+    assert "belongs to another user" in resp2["message"]
 
     # Complete request for User 1
-    IdempotencyService.complete(key, {'success': True, 'order_id': 777}, status_code=200, user_id=1)
+    IdempotencyService.complete(key, {"success": True, "order_id": 777}, status_code=200, user_id=1)
 
     # User 2 attempts to replay User 1's key -> blocked
     can_proceed_replay, replay_resp, replay_status = IdempotencyService.acquire(key, user_id=2)
     assert can_proceed_replay is False
     assert replay_status == 409
-    assert "belongs to another user" in replay_resp['message']
+    assert "belongs to another user" in replay_resp["message"]
 
     # User 1 replays their own key -> successfully gets cached response
     can_proceed_owner, owner_resp, owner_status = IdempotencyService.acquire(key, user_id=1)
     assert can_proceed_owner is False
     assert owner_status == 200
-    assert owner_resp['order_id'] == 777
+    assert owner_resp["order_id"] == 777
 
     # Cleanup
     IdempotencyService.release(key)
+
+
+# =========================================================================
+# 7. Security Headers, Login Rate Limit, Password Policy & Safe Signature Logs
+# =========================================================================
+
+
+def test_security_headers_present_and_hsts_gated():
+    """Verify defensive security headers are set and HSTS is only sent outside debug/testing."""
+    app = create_app("testing")
+    with app.test_client() as client:
+        res = client.get("/healthz")
+        assert res.headers.get("X-Content-Type-Options") == "nosniff"
+        assert res.headers.get("X-Frame-Options") == "SAMEORIGIN"
+        assert res.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+        csp = res.headers.get("Content-Security-Policy", "")
+        assert "default-src 'self'" in csp
+        assert "https://checkout.razorpay.com" in csp
+        assert "Strict-Transport-Security" not in res.headers
+
+    # Simulate production mode (neither debug nor testing)
+    app.debug = False
+    app.testing = False
+    with app.test_client() as client:
+        res_prod = client.get("/healthz")
+        assert "max-age=31536000" in res_prod.headers.get("Strict-Transport-Security", "")
+
+
+def test_login_rate_limit_triggers(monkeypatch):
+    """Verify /login rate limit triggers after exceeding 10 requests per minute."""
+    from services.auth_service import AuthService
+    from core.extensions import limiter
+
+    monkeypatch.setattr(
+        AuthService,
+        "authenticate_user",
+        staticmethod(lambda email, password: (False, "Invalid email or password", None)),
+    )
+
+    orig_storage_uri = limiter._storage_uri
+    orig_enabled = limiter.enabled
+    app = create_app("testing")
+    app.config["WTF_CSRF_ENABLED"] = False
+    app.config["RATELIMIT_ENABLED"] = True
+    app.config["RATELIMIT_STORAGE_URI"] = "memory://"
+    limiter._storage_uri = "memory://"
+    limiter.enabled = True
+    limiter.init_app(app)
+    limiter.reset()
+
+    try:
+        with app.test_client() as client:
+            statuses = []
+            for _ in range(11):
+                resp = client.post(
+                    "/login",
+                    json={"email": "ratelimit@example.com", "password": "WrongPassword1"},
+                )
+                statuses.append(resp.status_code)
+            assert 429 in statuses, f"Expected 429 rate limit response, got {statuses}"
+    finally:
+        try:
+            limiter.reset()
+        except Exception:
+            pass
+        limiter._storage_uri = orig_storage_uri
+        limiter.enabled = orig_enabled
+
+
+def test_short_and_weak_passwords_rejected():
+    """Verify passwords shorter than 8 chars or missing a letter/digit are rejected."""
+    from core.utils import validate_user_input
+
+    ok_short, msg_short = validate_user_input("Alice", "alice@example.com", "Abc123")
+    assert ok_short is False
+    assert "8 characters" in (msg_short or "")
+
+    ok_no_digit, msg_no_digit = validate_user_input("Alice", "alice@example.com", "OnlyLetters")
+    assert ok_no_digit is False
+    assert "letter and one digit" in (msg_no_digit or "")
+
+    ok_no_letter, msg_no_letter = validate_user_input("Alice", "alice@example.com", "12345678")
+    assert ok_no_letter is False
+    assert "letter and one digit" in (msg_no_letter or "")
+
+    ok_valid, msg_valid = validate_user_input("Alice", "alice@example.com", "Valid123")
+    assert ok_valid is True
+    assert msg_valid is None
+
+
+def test_signature_mismatch_log_does_not_contain_signatures(caplog):
+    """Verify signature mismatch logs omit both received and expected HMAC signatures."""
+    import hashlib
+    import hmac
+    import logging
+    from core.config import Config
+
+    orig_secret = Config.RAZORPAY_KEY_SECRET
+    orig_webhook_secret = Config.RAZORPAY_WEBHOOK_SECRET
+    secret = "super_secret_razorpay_key_999"
+    Config.RAZORPAY_KEY_SECRET = secret
+    Config.RAZORPAY_WEBHOOK_SECRET = secret
+
+    order_id = "order_log_test_123"
+    payment_id = "pay_log_test_456"
+    bad_sig = "bad_received_signature_abcdef1234567890"
+    expected_sig = hmac.new(
+        secret.encode("utf-8"),
+        f"{order_id}|{payment_id}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+    raw_body = b'{"event":"payment.captured"}'
+    expected_webhook_sig = hmac.new(
+        secret.encode("utf-8"),
+        raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    try:
+        with caplog.at_level(logging.WARNING, logger="services.payment_service"):
+            assert PaymentService.verify_payment_signature(order_id, payment_id, bad_sig) is False
+            assert PaymentService.verify_webhook_signature(raw_body, bad_sig) is False
+
+        log_output = caplog.text
+        assert order_id in log_output
+        assert payment_id in log_output
+        assert expected_sig not in log_output
+        assert expected_webhook_sig not in log_output
+        assert bad_sig not in log_output
+        assert secret not in log_output
+    finally:
+        Config.RAZORPAY_KEY_SECRET = orig_secret
+        Config.RAZORPAY_WEBHOOK_SECRET = orig_webhook_secret

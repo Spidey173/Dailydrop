@@ -2,6 +2,7 @@
 Payment service providing Razorpay payment integration, order creation,
 and cryptographic signature verification.
 """
+
 import os
 from decimal import Decimal
 import hashlib
@@ -29,9 +30,7 @@ class PaymentService:
 
     @classmethod
     def calculate_authoritative_total(
-        cls,
-        products: List[Dict[str, Any]],
-        require_catalog: bool = True
+        cls, products: List[Dict[str, Any]], require_catalog: bool = True
     ) -> Tuple[bool, str, float, float, float]:
         """
         Authoritatively calculates subtotal, delivery fee, and final payable amount
@@ -45,21 +44,21 @@ class PaymentService:
 
         from services.product_service import ProductService
 
-        subtotal_dec = Decimal('0.00')
-        DELIVERY_THRESHOLD = Decimal('500.00')
-        DELIVERY_FEE = Decimal('30.00')
+        subtotal_dec = Decimal("0.00")
+        DELIVERY_THRESHOLD = Decimal("500.00")
+        DELIVERY_FEE = Decimal("30.00")
 
         for item in products:
             if not isinstance(item, dict):
                 return False, "Invalid product data format", 0.0, 0.0, 0.0
 
             try:
-                quantity = int(item.get('quantity', 1))
+                quantity = int(item.get("quantity", 1))
                 if quantity <= 0:
                     return False, f"Invalid quantity for item: {item.get('name', 'product')}", 0.0, 0.0, 0.0
 
-                prod_id = item.get('id') or item.get('product_id')
-                name = item.get('name')
+                prod_id = item.get("id") or item.get("product_id")
+                name = item.get("name")
                 prod = None
 
                 # 1. Query catalog by ID if provided
@@ -76,30 +75,30 @@ class PaymentService:
                     except Exception:
                         prod = None
 
-                if prod and 'price' in prod:
-                    dec_price = CurrencyService.to_decimal(prod['price'])
-                    item['price'] = float(dec_price)
-                    item['product_id'] = prod.get('product_id') or prod.get('id')
-                    item['name'] = prod.get('name', name)
-                    item['image'] = prod.get('image_path') or item.get('image', '/static/logo1.webp')
+                if prod and "price" in prod:
+                    dec_price = CurrencyService.to_decimal(prod["price"])
+                    item["price"] = float(dec_price)
+                    item["product_id"] = prod.get("product_id") or prod.get("id")
+                    item["name"] = prod.get("name", name)
+                    item["image"] = prod.get("image_path") or item.get("image", "/static/logo1.webp")
                 elif require_catalog:
                     identifier = name or (f"ID #{prod_id}" if prod_id else "item")
                     return False, f"Product '{identifier}' not found in catalog", 0.0, 0.0, 0.0
                 else:
-                    dec_price = CurrencyService.to_decimal(item.get('price', 0))
+                    dec_price = CurrencyService.to_decimal(item.get("price", 0))
 
-                if dec_price <= Decimal('0.00'):
+                if dec_price <= Decimal("0.00"):
                     return False, f"Invalid price or quantity for item: {item.get('name', 'product')}", 0.0, 0.0, 0.0
 
                 item_subtotal_dec = CurrencyService.round_money(dec_price * Decimal(quantity))
-                item['subtotal'] = float(item_subtotal_dec)
+                item["subtotal"] = float(item_subtotal_dec)
                 subtotal_dec += item_subtotal_dec
 
             except (ValueError, TypeError):
                 return False, "Invalid product data format", 0.0, 0.0, 0.0
 
         # Business Rule: Free delivery for orders >= Rs. 500, else Rs. 30 delivery charge
-        delivery_fee_dec = Decimal('0.00') if subtotal_dec >= DELIVERY_THRESHOLD else DELIVERY_FEE
+        delivery_fee_dec = Decimal("0.00") if subtotal_dec >= DELIVERY_THRESHOLD else DELIVERY_FEE
         final_total_dec = CurrencyService.round_money(subtotal_dec + delivery_fee_dec)
         subtotal_dec = CurrencyService.round_money(subtotal_dec)
 
@@ -111,7 +110,7 @@ class PaymentService:
         amount_in_paise: int,
         receipt: Optional[str] = None,
         currency: str = "INR",
-        notes: Optional[Dict[str, Any]] = None
+        notes: Optional[Dict[str, Any]] = None,
     ) -> Tuple[bool, str, Optional[Dict[str, Any]], int]:
         """
         Create a new Razorpay Order on Razorpay servers.
@@ -144,16 +143,11 @@ class PaymentService:
             "currency": currency or "INR",
             "receipt": receipt or "rcpt_order",
             "payment_capture": 1,
-            "notes": notes or {"app": "DailyDrop"}
+            "notes": notes or {"app": "DailyDrop"},
         }
 
         try:
-            response = requests.post(
-                f"{cls.BASE_URL}/orders",
-                auth=(key_id, key_secret),
-                json=payload,
-                timeout=15
-            )
+            response = requests.post(f"{cls.BASE_URL}/orders", auth=(key_id, key_secret), json=payload, timeout=15)
 
             if response.status_code == 200:
                 data = response.json()
@@ -173,10 +167,7 @@ class PaymentService:
 
     @classmethod
     def create_razorpay_order(
-        cls,
-        amount: float,
-        receipt: str,
-        notes: Optional[Dict[str, Any]] = None
+        cls, amount: float, receipt: str, notes: Optional[Dict[str, Any]] = None
     ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
         """
         Backwards-compatible helper accepting amount in Rupees (INR).
@@ -184,15 +175,14 @@ class PaymentService:
         """
         amount_in_paise = CurrencyService.to_paise(amount)
         success, message, data, _ = cls.create_order(
-            amount_in_paise=amount_in_paise,
-            receipt=receipt,
-            currency="INR",
-            notes=notes
+            amount_in_paise=amount_in_paise, receipt=receipt, currency="INR", notes=notes
         )
         return success, message, data
 
     @classmethod
-    def verify_payment_signature(cls, razorpay_order_id: str, razorpay_payment_id: str, razorpay_signature: str) -> bool:
+    def verify_payment_signature(
+        cls, razorpay_order_id: str, razorpay_payment_id: str, razorpay_signature: str
+    ) -> bool:
         """
         Verify Razorpay cryptographic payment signature using HMAC SHA256.
 
@@ -214,11 +204,11 @@ class PaymentService:
             return False
 
         # Only accept simulated demo signatures if explicit DEMO_PAYMENTS flag is enabled (demo environments only, never production)
-        demo_flag = os.getenv('DEMO_PAYMENTS')
+        demo_flag = os.getenv("DEMO_PAYMENTS")
         if demo_flag is not None:
-            demo_enabled = demo_flag.lower() in ('true', '1', 'yes')
+            demo_enabled = demo_flag.lower() in ("true", "1", "yes")
         else:
-            demo_enabled = bool(getattr(Config, 'DEMO_PAYMENTS', False))
+            demo_enabled = bool(getattr(Config, "DEMO_PAYMENTS", False))
 
         if demo_enabled and razorpay_signature == f"demo_auto_verified_{razorpay_order_id}":
             logger.info(f"Verified demo payment signature for simulated checkout order {razorpay_order_id}")
@@ -227,18 +217,13 @@ class PaymentService:
         message = f"{razorpay_order_id}|{razorpay_payment_id}".encode("utf-8")
         secret_bytes = key_secret.encode("utf-8")
 
-        expected_signature = hmac.new(
-            secret_bytes,
-            message,
-            hashlib.sha256
-        ).hexdigest()
+        expected_signature = hmac.new(secret_bytes, message, hashlib.sha256).hexdigest()
 
         # Constant-time comparison to prevent timing attacks
         is_valid = hmac.compare_digest(expected_signature, razorpay_signature)
         if not is_valid:
             logger.warning(
-                f"Invalid Razorpay signature for order {razorpay_order_id}. "
-                f"Received: {razorpay_signature}, Expected: {expected_signature}"
+                f"Invalid Razorpay payment signature for order {razorpay_order_id}, " f"payment {razorpay_payment_id}."
             )
         else:
             logger.info(f"Successfully verified payment signature for payment {razorpay_payment_id}")
@@ -261,21 +246,17 @@ class PaymentService:
         Returns:
             True if signature matches mathematically, False otherwise.
         """
-        webhook_secret = getattr(Config, 'RAZORPAY_WEBHOOK_SECRET', '') or Config.RAZORPAY_KEY_SECRET
+        webhook_secret = getattr(Config, "RAZORPAY_WEBHOOK_SECRET", "") or Config.RAZORPAY_KEY_SECRET
         if not webhook_secret or not signature or not raw_body:
             logger.warning("Missing webhook secret, signature, or body for webhook signature verification")
             return False
 
         secret_bytes = webhook_secret.encode("utf-8")
-        expected_signature = hmac.new(
-            secret_bytes,
-            raw_body,
-            hashlib.sha256
-        ).hexdigest()
+        expected_signature = hmac.new(secret_bytes, raw_body, hashlib.sha256).hexdigest()
 
         is_valid = hmac.compare_digest(expected_signature, signature)
         if not is_valid:
-            logger.warning(f"Invalid Razorpay webhook signature. Received: {signature}, Expected: {expected_signature}")
+            logger.warning("Invalid Razorpay webhook signature.")
         else:
             logger.info("Successfully verified Razorpay webhook signature")
         return is_valid

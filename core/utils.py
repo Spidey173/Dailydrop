@@ -12,10 +12,10 @@ from typing import Tuple, Optional
 logger = logging.getLogger(__name__)
 
 # Email regex pattern
-EMAIL_REGEX = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+EMAIL_REGEX = r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
 
 # Phone regex pattern (allows various formats)
-PHONE_REGEX = r'^[\d\s\-\+\(\)]{10,}$'
+PHONE_REGEX = r"^[\d\s\-\+\(\)]{10,}$"
 
 
 def is_valid_email(email: str) -> bool:
@@ -66,8 +66,11 @@ def validate_user_input(name: str, email: str, password: str) -> Tuple[bool, Opt
     if not is_valid_email(email):
         return False, "Invalid email format"
 
-    if not password or len(password) < 6:
-        return False, "Password must be at least 6 characters long"
+    if not password or len(password) < 8:
+        return False, "Password must be at least 8 characters long"
+
+    if not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
+        return False, "Password must contain at least one letter and one digit"
 
     return True, None
 
@@ -99,15 +102,10 @@ def normalize_phone(phone: str) -> str:
     """
     if not phone:
         return ""
-    return re.sub(r'\D', '', phone)
+    return re.sub(r"\D", "", phone)
 
 
-def validate_order_data(
-    full_name: str,
-    phone_number: str,
-    address: str,
-    products: list
-) -> Tuple[bool, Optional[str]]:
+def validate_order_data(full_name: str, phone_number: str, address: str, products: list) -> Tuple[bool, Optional[str]]:
     """
     Validate order data.
 
@@ -168,13 +166,22 @@ class SanitizingLogFormatter(logging.Formatter):
     Structured log formatter that sanitizes credentials, tokens, secrets,
     passwords, and payment payload signatures before writing to log streams.
     """
+
     SENSITIVE_PATTERNS = [
         # Passwords, keys, tokens, secrets
-        (re.compile(r'(?i)(password|passwd|pwd|secret|key_secret|token|api_key|authorization|bearer)\s*[:=]\s*["\']?([^"\'\s,;]+)'), r'\1=[REDACTED]'),
+        (
+            re.compile(
+                r'(?i)(password|passwd|pwd|secret|key_secret|token|api_key|authorization|bearer)\s*[:=]\s*["\']?([^"\'\s,;]+)'
+            ),
+            r"\1=[REDACTED]",
+        ),
         # Razorpay signatures & payment IDs
-        (re.compile(r'(?i)(razorpay_signature|signature)\s*[:=]\s*["\']?([a-fA-F0-9]{32,64})'), r'\1=[REDACTED_SIGNATURE]'),
+        (
+            re.compile(r'(?i)(razorpay_signature|signature)\s*[:=]\s*["\']?([a-fA-F0-9]{32,64})'),
+            r"\1=[REDACTED_SIGNATURE]",
+        ),
         # Credit Card Numbers (13 to 16 digits)
-        (re.compile(r'\b(?:\d[ -]*?){13,16}\b'), '[REDACTED_CARD]'),
+        (re.compile(r"\b(?:\d[ -]*?){13,16}\b"), "[REDACTED_CARD]"),
     ]
 
     def format(self, record: logging.LogRecord) -> str:
@@ -193,12 +200,9 @@ def configure_structured_logging(level=logging.INFO) -> None:
     root_logger.setLevel(level)
 
     handler = logging.StreamHandler()
-    formatter = SanitizingLogFormatter(
-        '%(asctime)s - [%(process)d] - %(name)s - %(levelname)s - %(message)s'
-    )
+    formatter = SanitizingLogFormatter("%(asctime)s - [%(process)d] - %(name)s - %(levelname)s - %(message)s")
     handler.setFormatter(formatter)
 
     # Avoid duplicate handlers
     if not any(isinstance(h.formatter, SanitizingLogFormatter) for h in root_logger.handlers if h.formatter):
         root_logger.handlers = [handler]
-
