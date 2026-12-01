@@ -6,7 +6,7 @@ Falls back safely to synchronous or non-blocking dispatch if Redis is disabled o
 """
 
 import logging
-from typing import Optional, List
+from typing import Any, Dict, Optional, List
 from services.redis_service import RedisService
 
 logger = logging.getLogger(__name__)
@@ -53,7 +53,7 @@ class TaskService:
                 except (ImportError, ModuleNotFoundError):
                     retry_arg = None
 
-                enqueue_kwargs = {"job_timeout": "3m"}
+                enqueue_kwargs: Dict[str, Any] = {"job_timeout": "3m"}
                 if retry_arg is not None:
                     enqueue_kwargs["retry"] = retry_arg
 

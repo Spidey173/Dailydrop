@@ -138,7 +138,7 @@ class PaymentService:
         if amount_val < 100:
             return False, "Amount must be at least 100 paise", None, 400
 
-        payload = {
+        payload: Dict[str, Any] = {
             "amount": amount_val,
             "currency": currency or "INR",
             "receipt": receipt or "rcpt_order",

@@ -24,6 +24,9 @@ class ValidationResult(tuple):
     while carrying pre-fetched item_stocks and item_names to avoid N+1 queries.
     """
 
+    item_stocks: Dict[int, Any]
+    item_names: Dict[int, str]
+
     def __new__(
         cls, valid, err, resolved_items, item_quantities, authoritative_total, item_stocks=None, item_names=None
     ):
@@ -49,7 +52,7 @@ class CatalogValidationService:
             ValidationResult compatible with (success, error_message, resolved_items, item_quantities, authoritative_total)
         """
         resolved_items = []
-        item_quantities = defaultdict(int)
+        item_quantities: Dict[int, int] = defaultdict(int)
         item_stocks = {}
         item_names = {}
 

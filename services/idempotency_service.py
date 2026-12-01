@@ -100,12 +100,12 @@ class IdempotencyService:
 
         try:
             # Check existing status
-            existing = client.get(redis_key)
-            if existing:
+            raw_existing = client.get(redis_key)
+            if raw_existing:
                 try:
-                    payload = json.loads(existing)
+                    payload = json.loads(raw_existing)
                 except Exception:
-                    payload = {"status": existing}
+                    payload = {"status": raw_existing}
 
                 cached_user_id = payload.get("user_id")
                 if user_id and cached_user_id and str(cached_user_id) != str(user_id):

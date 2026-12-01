@@ -104,7 +104,7 @@ class OrderService:
 
         is_valid, error_msg = validate_order_data(full_name, phone_number, address, products)
         if not is_valid:
-            return False, error_msg, None
+            return False, error_msg or "Invalid order data", None
 
         try:
             dec_total = CurrencyService.to_decimal(total_amount)
@@ -129,7 +129,7 @@ class OrderService:
         from services.order_persistence_service import OrderPersistenceService
         from services.outbox_service import OutboxService
 
-        redis_decrements = {}
+        redis_decrements: Dict[int, int] = {}
 
         try:
             with get_db_connection() as conn:
@@ -221,7 +221,7 @@ class OrderService:
             logger.error(f"Error saving order: {e}")
             return False, "Failed to save order to database", None
 
-    SCHEDULE_PROFILES = [
+    SCHEDULE_PROFILES: List[Dict[str, Any]] = [
         # Distinct fulfillment curves tailored per order (all guaranteed strictly under 10 minutes)
         {
             "pack": 1.5,

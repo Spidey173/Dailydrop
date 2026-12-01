@@ -43,7 +43,7 @@ class CheckoutService:
         if idempotency_key:
             can_proceed, cached_resp, status_code = IdempotencyService.acquire(idempotency_key, user_id=user_id)
             if not can_proceed:
-                return cached_resp, (status_code or 200)
+                return cached_resp or {}, (status_code or 200)
 
         products = data.get("products")
         currency = data.get("currency", "INR")
@@ -147,10 +147,11 @@ class CheckoutService:
             return {"success": False, "error": message, "message": message}, status_code
 
         # Persist pending checkout in database to safeguard against customer disconnects
-        if rzp_order and rzp_order.get("id"):
+        rzp_order_id_val = rzp_order.get("id") if rzp_order else None
+        if rzp_order_id_val:
             try:
                 save_pending_order(
-                    razorpay_order_id=rzp_order.get("id"),
+                    razorpay_order_id=str(rzp_order_id_val),
                     user_id=user_id,
                     full_name=data.get("full_name", "") or session_name,
                     phone_number=data.get("phone_number", ""),
@@ -323,7 +324,7 @@ class CheckoutService:
         if idempotency_key:
             can_proceed, cached_resp, status_code = IdempotencyService.acquire(idempotency_key, user_id=user_id)
             if not can_proceed:
-                return cached_resp, (status_code or 200)
+                return cached_resp or {}, (status_code or 200)
 
         # 1. Require authenticated session
         if not user_id:
@@ -335,7 +336,7 @@ class CheckoutService:
             )
 
         # 2. Missing fields check
-        if not all([razorpay_order_id, razorpay_payment_id, razorpay_signature]):
+        if not razorpay_order_id or not razorpay_payment_id or not razorpay_signature:
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
             return (
@@ -347,6 +348,10 @@ class CheckoutService:
                 },
                 400,
             )
+
+        razorpay_order_id = str(razorpay_order_id)
+        razorpay_payment_id = str(razorpay_payment_id)
+        razorpay_signature = str(razorpay_signature)
 
         # 3. Cryptographic signature validation using HMAC-SHA256
         is_valid = PaymentService.verify_payment_signature(
@@ -704,7 +709,7 @@ class CheckoutService:
         if idempotency_key:
             can_proceed, cached_resp, status_code = IdempotencyService.acquire(idempotency_key, user_id=user_id)
             if not can_proceed:
-                return cached_resp, (status_code or 200)
+                return cached_resp or {}, (status_code or 200)
 
         if not data:
             if idempotency_key:

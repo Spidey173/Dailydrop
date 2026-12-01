@@ -300,8 +300,8 @@ def update_product(
     stock: Optional[int] = None,
 ) -> bool:
     """Update all or selected fields of an existing product in the catalog."""
-    updates = []
-    params = []
+    updates: List[str] = []
+    params: List[Any] = []
     if name is not None and name.strip():
         updates.append("name = %s")
         params.append(name.strip())

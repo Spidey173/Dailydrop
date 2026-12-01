@@ -49,6 +49,7 @@ class InventoryReservationService:
         # 1. Distributed Redis Lua Script (< 1ms fast-fail)
         for r_pid in sorted(item_quantities.keys()):
             required_qty = item_quantities[r_pid]
+            avail_stock: Optional[int]
             if item_stocks is not None and r_pid in item_stocks:
                 avail_stock = item_stocks[r_pid]
                 p_name = item_names.get(r_pid, f"Product #{r_pid}") if item_names else f"Product #{r_pid}"
@@ -127,7 +128,7 @@ class InventoryReservationService:
             cursor.execute("SELECT product_id, stock FROM products")
 
         db_rows = cursor.fetchall()
-        report = {"checked": 0, "synced": 0, "discrepancies": []}
+        report: Dict[str, Any] = {"checked": 0, "synced": 0, "discrepancies": []}
 
         for row in db_rows:
             pid = row["product_id"] if isinstance(row, dict) else row[0]
