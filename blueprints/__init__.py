@@ -7,9 +7,10 @@ from blueprints.auth import auth_bp
 from blueprints.main import main_bp
 from blueprints.products import products_bp
 from blueprints.cart import cart_bp
+from blueprints.wishlist import wishlist_bp
 from blueprints.admin import admin_bp
 
-__all__ = ["auth_bp", "main_bp", "products_bp", "cart_bp", "admin_bp", "register_blueprints"]
+__all__ = ["auth_bp", "main_bp", "products_bp", "cart_bp", "wishlist_bp", "admin_bp", "register_blueprints"]
 
 # Mapping of legacy endpoint names without blueprint prefix to full blueprint endpoints
 ENDPOINT_ALIASES = {
@@ -52,7 +53,7 @@ ENDPOINT_ALIASES = {
     "payment": "cart.payment",
     "place_order": "cart.place_order",
     "orders": "cart.orders",
-    "wishlist": "cart.wishlist",
+    "wishlist": "wishlist.wishlist",
     "api_create_order": "cart.api_create_order",
     "api_verify_payment": "cart.api_verify_payment",
     # Admin
@@ -77,6 +78,7 @@ def register_blueprints(app: Flask) -> None:
     app.register_blueprint(auth_bp)
     app.register_blueprint(products_bp)
     app.register_blueprint(cart_bp)
+    app.register_blueprint(wishlist_bp)
     app.register_blueprint(admin_bp)
 
     # Custom Jinja url_for wrapper to support both prefixed and legacy non-prefixed endpoint names
