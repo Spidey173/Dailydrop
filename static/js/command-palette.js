@@ -217,7 +217,7 @@
           hasShortcutHeader = true;
         }
         html += `
-          <div class="cmd-item ${selectedClass}" data-action="execute-command" data-index="${idx}">`
+          <div class="cmd-item ${selectedClass}" data-action="execute-command" data-index="${idx}">
             <div class="cmd-item-icon">
               <i class="${item.icon}"></i>
             </div>
