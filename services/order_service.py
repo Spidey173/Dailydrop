@@ -2,127 +2,37 @@
 Order service managing checkout, order history retrieval, status updates, and analytics.
 """
 
-from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from datetime import datetime
+from decimal import Decimal
 import json
 import logging
 from typing import Optional, List, Dict, Any, Tuple
 
-from core.config import Config
+from core.cache_codec import (
+    analytics_cache_key as _analytics_cache_key,
+    get_cached_analytics,
+    invalidate_analytics_cache,
+    set_cached_analytics,
+)
 from core.database import get_db_connection, DatabaseError
 from core.utils import validate_order_data, sanitize_string
 from repositories.analytics_repository import clear_analytics_cache, get_unified_analytics, get_customer_audiences
 from repositories.order_repository import get_all_orders_with_user_info
 from services.currency_service import CurrencyService
-from services.redis_service import RedisService
 
 logger = logging.getLogger(__name__)
 
 
-def _encode_cache_value(obj: Any) -> Any:
-    """Convert Decimal, datetime, date, and tuple values into JSON-safe tagged dicts."""
-    if isinstance(obj, Decimal):
-        return {"__type__": "decimal", "value": str(obj)}
-    if isinstance(obj, datetime):
-        return {"__type__": "datetime", "value": obj.isoformat()}
-    if isinstance(obj, date):
-        return {"__type__": "date", "value": obj.isoformat()}
-    if isinstance(obj, tuple):
-        return {"__type__": "tuple", "value": [_encode_cache_value(v) for v in obj]}
-    if isinstance(obj, list):
-        return [_encode_cache_value(v) for v in obj]
-    if isinstance(obj, dict):
-        return {str(k): _encode_cache_value(v) for k, v in obj.items()}
-    return obj
-
-
-def _decode_cache_value(obj: Any) -> Any:
-    """Restore tagged Decimal, datetime, date, and tuple values after JSON decoding."""
-    if isinstance(obj, list):
-        return [_decode_cache_value(v) for v in obj]
-    if isinstance(obj, dict):
-        if set(obj.keys()) == {"__type__", "value"}:
-            kind = obj["__type__"]
-            val = obj["value"]
-            if kind == "decimal":
-                return Decimal(val)
-            if kind == "datetime":
-                return datetime.fromisoformat(val)
-            if kind == "date":
-                return date.fromisoformat(val)
-            if kind == "tuple":
-                return tuple(_decode_cache_value(v) for v in val)
-        return {k: _decode_cache_value(v) for k, v in obj.items()}
-    return obj
-
-
-def _analytics_cache_key(name: str, **params: Any) -> str:
-    """Build a namespaced Redis key for analytics responses."""
-    if not params:
-        return f"analytics:{name}"
-    suffix = ":".join(f"{k}={params[k]}" for k in sorted(params.keys()))
-    return f"analytics:{name}:{suffix}"
-
-
 def _get_cached_analytics(key: str) -> Optional[Any]:
-    """Fetch and deserialize a cached analytics payload from Redis, returning None on miss or error."""
-    try:
-        client = RedisService.get_client()
-    except Exception as e:
-        logger.warning(f"Redis unavailable while reading analytics cache ({key}): {e}")
-        return None
-
-    if client is None:
-        logger.warning(f"Redis unavailable; bypassing analytics cache read for {key}.")
-        return None
-
-    try:
-        raw = client.get(key)
-    except Exception as e:
-        logger.warning(f"Redis read failed for analytics key {key}: {e}")
-        return None
-
-    if raw is None:
-        return None
-
-    try:
-        decoded = json.loads(raw)
-        return _decode_cache_value(decoded)
-    except (ValueError, TypeError, InvalidOperation) as e:
-        logger.warning(f"Corrupt analytics cache value for {key}; recomputing: {e}")
-        return None
+    return get_cached_analytics(key, log=logger)
 
 
 def _set_cached_analytics(key: str, value: Any) -> None:
-    """Serialize and store an analytics payload in Redis with configured TTL."""
-    try:
-        client = RedisService.get_client()
-    except Exception as e:
-        logger.warning(f"Redis unavailable while writing analytics cache ({key}): {e}")
-        return
-
-    if client is None:
-        return
-
-    ttl = int(getattr(Config, "ANALYTICS_CACHE_TTL", 120))
-    try:
-        serialized = json.dumps(_encode_cache_value(value))
-        client.set(key, serialized, ex=ttl)
-    except Exception as e:
-        logger.warning(f"Redis write failed for analytics key {key}: {e}")
+    set_cached_analytics(key, value, log=logger)
 
 
 def _invalidate_analytics_redis_cache() -> None:
-    """Invalidate all analytics:* keys in Redis when orders change."""
-    try:
-        client = RedisService.get_client()
-        if client is None:
-            return
-        keys = list(client.scan_iter(match="analytics:*"))
-        if keys:
-            client.delete(*keys)
-    except Exception as e:
-        logger.warning(f"Failed to invalidate analytics keys in Redis: {e}")
+    invalidate_analytics_cache(log=logger)
 
 
 class OrderService:

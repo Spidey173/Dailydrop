@@ -5,19 +5,22 @@ cohort retention analysis, ABC inventory classification, and market basket affin
 """
 
 import json
-import time
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 from psycopg2.extras import RealDictCursor
+from core.cache_codec import (
+    analytics_cache_key,
+    get_cached_analytics,
+    invalidate_analytics_cache,
+    set_cached_analytics,
+)
 from core.database import get_db_connection
 from .product_repository import get_all_products
 from .order_repository import get_all_orders_with_user_info
 
 logger = logging.getLogger("dailydrop.repositories.analytics")
 
-_ANALYTICS_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
-_ANALYTICS_TTL_SECONDS = 300.0  # 5 minutes in-memory cache for ultra-fast, responsive dashboard
 _DEFAULT_CUSTOMER_PROFILES: List[Dict[str, Any]] = []
 
 
@@ -89,21 +92,19 @@ def _get_fallback_rfm_customers() -> List[Dict[str, Any]]:
 
 
 def clear_analytics_cache() -> None:
-    """Clear in-memory analytics cache when orders/messages/products change."""
-    _ANALYTICS_CACHE.clear()
+    """Invalidate shared Redis analytics cache when orders/messages/products change."""
+    invalidate_analytics_cache(log=logger)
 
 
 def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
     """
     Retrieve all dashboard stats, 30-day sales data, category revenue breakdown,
-    and hourly order distributions in ONE single combined SQL transaction with in-memory caching.
+    and hourly order distributions in ONE single combined SQL transaction with Redis caching.
     """
-    now = time.time()
-    cache_key = f"unified_{days}"
-    if cache_key in _ANALYTICS_CACHE:
-        cached_time, cached_data = _ANALYTICS_CACHE[cache_key]
-        if now - cached_time < _ANALYTICS_TTL_SECONDS:
-            return cached_data
+    cache_key = analytics_cache_key("repo_unified", days=days)
+    cached_data = get_cached_analytics(cache_key, log=logger)
+    if isinstance(cached_data, dict):
+        return cached_data
 
     # Generate date labels for chart
     end_date = datetime.now()
@@ -529,7 +530,7 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                     "market_basket": market_basket,
                 }
 
-                _ANALYTICS_CACHE[cache_key] = (now, analytics_result)
+                set_cached_analytics(cache_key, analytics_result, log=logger)
                 return analytics_result
     except Exception as e:
         logger.warning(f"Combined SQL analytics query failed, using relational fallback: {e}")
@@ -626,12 +627,10 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                         "cohort_matrix": [],
                         "market_basket": [],
                     }
-                    _ANALYTICS_CACHE[cache_key] = (now, analytics_result)
+                    set_cached_analytics(cache_key, analytics_result, log=logger)
                     return analytics_result
         except Exception as fallback_e:
             logger.error(f"Fallback analytics calculation error: {fallback_e}")
-            if cache_key in _ANALYTICS_CACHE:
-                return _ANALYTICS_CACHE[cache_key][1]
             return {}
 
 
