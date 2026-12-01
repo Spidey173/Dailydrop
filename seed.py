@@ -7,6 +7,7 @@ Usage:
     python seed.py
     python -m seed
 """
+
 import os
 import sys
 import json
@@ -25,10 +26,10 @@ def seed_users() -> None:
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
                 # 1. Admin account
-                admin_hashed_password = generate_password_hash('Dailydrop@173')
+                admin_hashed_password = generate_password_hash("Dailydrop@173")
                 cursor.execute(
                     "SELECT id FROM users WHERE role = 'admin' OR email = %s OR email = %s",
-                    ('admin_dailydrop@gmail.com', 'admin@dailydrop.com')
+                    ("admin_dailydrop@gmail.com", "admin@dailydrop.com"),
                 )
                 admin_user = cursor.fetchone()
                 if not admin_user:
@@ -37,15 +38,15 @@ def seed_users() -> None:
                         INSERT INTO users (name, email, password, role)
                         VALUES ('Admin User', 'admin_dailydrop@gmail.com', %s, 'admin')
                         """,
-                        (admin_hashed_password,)
+                        (admin_hashed_password,),
                     )
                     logger.info("✓ Admin account created successfully.")
                 else:
                     logger.info("Admin account already exists.")
 
                 # 2. Demo customer account
-                demo_hashed_password = generate_password_hash('Demouser@123')
-                cursor.execute("SELECT id FROM users WHERE email = %s", ('demo_dailydrop@gmail.com',))
+                demo_hashed_password = generate_password_hash("Demouser@123")
+                cursor.execute("SELECT id FROM users WHERE email = %s", ("demo_dailydrop@gmail.com",))
                 demo_user = cursor.fetchone()
                 if not demo_user:
                     cursor.execute(
@@ -53,7 +54,7 @@ def seed_users() -> None:
                         INSERT INTO users (name, email, password, role)
                         VALUES ('Demo Customer', 'demo_dailydrop@gmail.com', %s, 'customer')
                         """,
-                        (demo_hashed_password,)
+                        (demo_hashed_password,),
                     )
                     logger.info("✓ Demo customer account created successfully.")
                 else:
@@ -67,8 +68,8 @@ def seed_products(seed_file_path: Optional[str] = None) -> int:
     """Seed catalog products from seeds/products.json if products table is empty."""
     if seed_file_path is None:
         base_dir = os.path.dirname(os.path.abspath(__file__))
-        json_path = os.path.join(base_dir, 'seeds', 'products.json')
-        js_path = os.path.join(base_dir, 'static', 'js', 'products.js')
+        json_path = os.path.join(base_dir, "seeds", "products.json")
+        js_path = os.path.join(base_dir, "static", "js", "products.js")
         seed_file_path = json_path if os.path.exists(json_path) else js_path
 
     if not os.path.exists(seed_file_path):
@@ -80,19 +81,19 @@ def seed_products(seed_file_path: Optional[str] = None) -> int:
             with conn.cursor() as cursor:
                 cursor.execute("SELECT COUNT(*) as count FROM products")
                 row = cursor.fetchone()
-                product_count = row['count'] if isinstance(row, dict) else row[0]
+                product_count = row["count"] if isinstance(row, dict) else row[0]
                 if product_count > 0:
                     logger.info(f"Products catalog already contains {product_count} items. Skipping product seed.")
                     return product_count
 
-                with open(seed_file_path, 'r', encoding='utf-8') as f:
+                with open(seed_file_path, "r", encoding="utf-8") as f:
                     content = f.read()
 
-                if seed_file_path.endswith('.json'):
+                if seed_file_path.endswith(".json"):
                     raw_products = json.loads(content)
                 else:
-                    start = content.find('[')
-                    end = content.rfind(']') + 1
+                    start = content.find("[")
+                    end = content.rfind("]") + 1
                     if start == -1 or end == 0:
                         logger.warning("No JSON array found in seed file")
                         return 0
@@ -108,14 +109,14 @@ def seed_products(seed_file_path: Optional[str] = None) -> int:
                         """,
                         (
                             pid,
-                            p.get('title', 'Product'),
-                            float(p.get('price', 0)),
-                            p.get('category', 'Grocery'),
-                            p.get('subcategory', ''),
-                            p.get('image', '/static/product-placeholder.svg'),
-                            p.get('description', ''),
-                            unique_stock
-                        )
+                            p.get("title", "Product"),
+                            float(p.get("price", 0)),
+                            p.get("category", "Grocery"),
+                            p.get("subcategory", ""),
+                            p.get("image", "/static/product-placeholder.svg"),
+                            p.get("description", ""),
+                            unique_stock,
+                        ),
                     )
 
                 try:
@@ -147,4 +148,3 @@ if __name__ == "__main__":
     except Exception as exc:
         logger.error(f"Seeding failed: {exc}")
         sys.exit(1)
-

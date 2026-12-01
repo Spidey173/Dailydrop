@@ -1,6 +1,7 @@
 """
 Tests for RFM Segmentation Analytics and dynamic timestamp calculations.
 """
+
 import pytest
 from app import create_app
 from core.database import get_db_connection
@@ -8,7 +9,7 @@ from core.database import get_db_connection
 
 @pytest.fixture
 def test_app():
-    app = create_app('testing')
+    app = create_app("testing")
     with app.app_context():
         yield app
 
@@ -40,10 +41,7 @@ def test_rfm_recency_score_ranking(test_app):
             cursor.execute("DELETE FROM test_rfm_scoring")
             # 5 customers: user 1 is most recent (1 day), user 5 is stalest (60 days)
             for uid, rdays in [(1, 1), (2, 5), (3, 15), (4, 30), (5, 60)]:
-                cursor.execute(
-                    "INSERT INTO test_rfm_scoring (user_id, recency_days) VALUES (%s, %s)",
-                    (uid, rdays)
-                )
+                cursor.execute("INSERT INTO test_rfm_scoring (user_id, recency_days) VALUES (%s, %s)", (uid, rdays))
             cursor.execute("""
                 SELECT user_id, recency_days,
                        NTILE(5) OVER (ORDER BY recency_days DESC) AS r_score
@@ -52,7 +50,7 @@ def test_rfm_recency_score_ranking(test_app):
             """)
             rows = cursor.fetchall()
             results = {
-                (r['user_id'] if isinstance(r, dict) else r[0]): (r['r_score'] if isinstance(r, dict) else r[2])
+                (r["user_id"] if isinstance(r, dict) else r[0]): (r["r_score"] if isinstance(r, dict) else r[2])
                 for r in rows
             }
 

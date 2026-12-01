@@ -1,6 +1,7 @@
 """
 Tests for deterministic lock ordering during inventory reservation to prevent database deadlocks.
 """
+
 import pytest
 from unittest.mock import MagicMock
 from app import create_app
@@ -9,7 +10,7 @@ from services.inventory_reservation_service import InventoryReservationService
 
 @pytest.fixture
 def test_app():
-    app = create_app('testing')
+    app = create_app("testing")
     with app.app_context():
         yield app
 
@@ -38,7 +39,7 @@ def test_inventory_reservation_sorts_product_ids_preventing_deadlocks(test_app):
                 self.record_list.append(params[1])
 
         def fetchone(self):
-            return {'name': 'Mock Product', 'stock': 100}
+            return {"name": "Mock Product", "stock": 100}
 
     mock_conn = MagicMock()
 

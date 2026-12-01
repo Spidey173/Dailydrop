@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 class DatabaseError(Exception):
     """Custom exception for database operations."""
+
     pass
 
 
@@ -32,15 +33,11 @@ def get_pool() -> pool.ThreadedConnectionPool:
     global _db_pool
     if _db_pool is None or _db_pool.closed:
         try:
-            is_serverless = bool(os.getenv('VERCEL') or os.getenv('AWS_LAMBDA_FUNCTION_NAME'))
+            is_serverless = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
             minconn = 1 if is_serverless else Config.DB_MIN_CONN
             maxconn = 3 if is_serverless else Config.DB_MAX_CONN
 
-            _db_pool = pool.ThreadedConnectionPool(
-                minconn=minconn,
-                maxconn=maxconn,
-                dsn=Config.DATABASE_URL
-            )
+            _db_pool = pool.ThreadedConnectionPool(minconn=minconn, maxconn=maxconn, dsn=Config.DATABASE_URL)
             logger.info(f"Initialized Neon PostgreSQL connection pool (minconn={minconn}, maxconn={maxconn}).")
         except Exception as e:
             logger.error(f"Failed to create Neon PostgreSQL connection pool: {e}")
@@ -118,10 +115,11 @@ def init_database() -> None:
         from repositories.product_repository import get_all_products
         from repositories.user_repository import get_user_by_email
         from repositories.analytics_repository import get_unified_analytics
+
         get_all_products()
-        get_user_by_email('admin_dailydrop@gmail.com')
-        get_user_by_email('demo_dailydrop@gmail.com')
-        if not os.getenv('VERCEL'):
+        get_user_by_email("admin_dailydrop@gmail.com")
+        get_user_by_email("demo_dailydrop@gmail.com")
+        if not os.getenv("VERCEL"):
             get_unified_analytics(days=30)
     except Exception as e:
         logger.warning(f"Could not pre-warm runtime cache: {e}")

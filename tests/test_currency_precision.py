@@ -3,6 +3,7 @@ Unit and integration tests for exact Decimal financial precision.
 Verifies rounding behavior (ROUND_HALF_UP), floating-point boundary cases,
 subtotal aggregation, paise conversions, and boundary threshold delivery fees.
 """
+
 from decimal import Decimal
 import pytest
 from services.currency_service import CurrencyService
@@ -11,11 +12,11 @@ from services.payment_service import PaymentService
 
 def test_currency_service_to_decimal():
     """Verify robust conversion to Decimal without float representation noise."""
-    assert CurrencyService.to_decimal(19.99) == Decimal('19.99')
-    assert CurrencyService.to_decimal('19.99') == Decimal('19.99')
-    assert CurrencyService.to_decimal(100) == Decimal('100.00')
-    assert CurrencyService.to_decimal(None) == Decimal('0.00')
-    assert CurrencyService.to_decimal('') == Decimal('0.00')
+    assert CurrencyService.to_decimal(19.99) == Decimal("19.99")
+    assert CurrencyService.to_decimal("19.99") == Decimal("19.99")
+    assert CurrencyService.to_decimal(100) == Decimal("100.00")
+    assert CurrencyService.to_decimal(None) == Decimal("0.00")
+    assert CurrencyService.to_decimal("") == Decimal("0.00")
 
     with pytest.raises(ValueError):
         CurrencyService.to_decimal("invalid-money")
@@ -28,8 +29,8 @@ def test_floating_point_imprecision_prevention():
     """
     p1 = CurrencyService.to_decimal(0.1)
     p2 = CurrencyService.to_decimal(0.2)
-    assert p1 + p2 == Decimal('0.30')
-    assert CurrencyService.round_money(p1 + p2) == Decimal('0.30')
+    assert p1 + p2 == Decimal("0.30")
+    assert CurrencyService.round_money(p1 + p2) == Decimal("0.30")
 
 
 def test_paise_conversion_exactness():
@@ -37,24 +38,24 @@ def test_paise_conversion_exactness():
     # 29.99 * 100 in float can be 2998.9999999999995 -> int(2998.9999) = 2998 (off by 1)
     # CurrencyService.to_paise must yield exactly 2999
     assert CurrencyService.to_paise(29.99) == 2999
-    assert CurrencyService.to_paise('29.99') == 2999
-    assert CurrencyService.to_paise(Decimal('29.99')) == 2999
+    assert CurrencyService.to_paise("29.99") == 2999
+    assert CurrencyService.to_paise(Decimal("29.99")) == 2999
 
-    assert CurrencyService.from_paise(2999) == Decimal('29.99')
-    assert CurrencyService.from_paise(100) == Decimal('1.00')
-    assert CurrencyService.from_paise(1) == Decimal('0.01')
+    assert CurrencyService.from_paise(2999) == Decimal("29.99")
+    assert CurrencyService.from_paise(100) == Decimal("1.00")
+    assert CurrencyService.from_paise(1) == Decimal("0.01")
 
 
 def test_rounding_boundary_half_up():
     """Test HALF_UP tie-breaking standard across monetary thresholds."""
     # 0.005 rounds up to 0.01
-    assert CurrencyService.round_money('0.005') == Decimal('0.01')
+    assert CurrencyService.round_money("0.005") == Decimal("0.01")
     # 0.004 rounds down to 0.00
-    assert CurrencyService.round_money('0.004') == Decimal('0.00')
+    assert CurrencyService.round_money("0.004") == Decimal("0.00")
     # 0.015 rounds up to 0.02
-    assert CurrencyService.round_money('0.015') == Decimal('0.02')
+    assert CurrencyService.round_money("0.015") == Decimal("0.02")
     # 0.025 rounds up to 0.03
-    assert CurrencyService.round_money('0.025') == Decimal('0.03')
+    assert CurrencyService.round_money("0.025") == Decimal("0.03")
 
 
 def test_authoritative_total_decimal_accumulation():

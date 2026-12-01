@@ -68,12 +68,12 @@ class RedisService:
         Get Redis client without decode_responses=True.
         Required by queueing libraries (RQ/Celery) that handle binary payloads.
         """
-        if not getattr(Config, 'REDIS_ENABLED', True):
+        if not getattr(Config, "REDIS_ENABLED", True):
             return None
 
-        redis_url = getattr(Config, 'REDIS_URL', '').strip()
-        is_serverless = bool(os.getenv('VERCEL') or os.getenv('AWS_LAMBDA_FUNCTION_NAME'))
-        if not redis_url or (is_serverless and ('127.0.0.1' in redis_url or 'localhost' in redis_url)):
+        redis_url = getattr(Config, "REDIS_URL", "").strip()
+        is_serverless = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+        if not redis_url or (is_serverless and ("127.0.0.1" in redis_url or "localhost" in redis_url)):
             return None
 
         now = time.time()
@@ -84,13 +84,13 @@ class RedisService:
             return cls._raw_client
 
         try:
-            socket_timeout = getattr(Config, 'REDIS_SOCKET_TIMEOUT', 0.5)
+            socket_timeout = getattr(Config, "REDIS_SOCKET_TIMEOUT", 0.5)
             cls._raw_pool = redis.ConnectionPool.from_url(
                 redis_url,
                 socket_timeout=socket_timeout,
                 socket_connect_timeout=socket_timeout,
                 max_connections=20,
-                decode_responses=False
+                decode_responses=False,
             )
             cls._raw_client = redis.Redis(connection_pool=cls._raw_pool)
             cls._raw_client.ping()
@@ -108,12 +108,12 @@ class RedisService:
         Get or initialize the shared Redis client with connection pooling.
         Returns None gracefully if Redis is disabled or unreachable.
         """
-        if not getattr(Config, 'REDIS_ENABLED', True):
+        if not getattr(Config, "REDIS_ENABLED", True):
             return None
 
-        redis_url = getattr(Config, 'REDIS_URL', '').strip()
-        is_serverless = bool(os.getenv('VERCEL') or os.getenv('AWS_LAMBDA_FUNCTION_NAME'))
-        if not redis_url or (is_serverless and ('127.0.0.1' in redis_url or 'localhost' in redis_url)):
+        redis_url = getattr(Config, "REDIS_URL", "").strip()
+        is_serverless = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+        if not redis_url or (is_serverless and ("127.0.0.1" in redis_url or "localhost" in redis_url)):
             return None
 
         # Circuit-breaker cooldown if recently failed
@@ -125,18 +125,18 @@ class RedisService:
             return cls._client
 
         try:
-            socket_timeout = getattr(Config, 'REDIS_SOCKET_TIMEOUT', 0.5)
-            
+            socket_timeout = getattr(Config, "REDIS_SOCKET_TIMEOUT", 0.5)
+
             cls._pool = redis.ConnectionPool.from_url(
                 redis_url,
                 socket_timeout=socket_timeout,
                 socket_connect_timeout=socket_timeout,
                 max_connections=20,
-                decode_responses=True
+                decode_responses=True,
             )
             client = redis.Redis(connection_pool=cls._pool)
             client.ping()  # Health check
-            
+
             # Register Lua scripts
             cls._decr_script = client.register_script(_LUA_DECREMENT_STOCK)
             cls._rollback_script = client.register_script(_LUA_ROLLBACK_STOCK)
@@ -200,10 +200,7 @@ class RedisService:
 
     @classmethod
     def atomic_decrement_stock(
-        cls,
-        product_id: int,
-        quantity: int,
-        fallback_db_stock: Optional[int] = None
+        cls, product_id: int, quantity: int, fallback_db_stock: Optional[int] = None
     ) -> Tuple[bool, str, int]:
         """
         Execute sub-millisecond atomic inventory decrement via Lua script.
@@ -221,7 +218,7 @@ class RedisService:
         key = cls.stock_key(product_id)
         try:
             result = cls._decr_script(keys=[key], args=[quantity])
-            
+
             # -1: Key does not exist in Redis yet
             if result == -1:
                 if fallback_db_stock is not None:
@@ -283,7 +280,7 @@ class RedisService:
         if not client:
             return False
         if ttl is None:
-            ttl = getattr(Config, 'CACHE_CATALOG_TTL', 600)
+            ttl = getattr(Config, "CACHE_CATALOG_TTL", 600)
         try:
             payload = json.dumps(value, default=str)
             client.set(key, payload, ex=ttl)

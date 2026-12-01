@@ -21,12 +21,14 @@ class TaskService:
     def get_queue(cls):
         """Get or initialize the RQ queue using the shared Redis connection."""
         import os
-        if bool(os.getenv('VERCEL')):
+
+        if bool(os.getenv("VERCEL")):
             # On Vercel serverless, there is no persistent background worker daemon;
             # bypass queue and execute tasks inline under the 10s function timeout.
             return None
         try:
             from rq import Queue
+
             client = RedisService.get_raw_client()
             if client is None:
                 return None
@@ -42,29 +44,33 @@ class TaskService:
         recipient_name: str,
         recipient_email: Optional[str],
         total_amount: float,
-        payment_method: str = "COD"
+        payment_method: str = "COD",
     ) -> bool:
         """Enqueue order receipt and confirmation dispatch."""
         try:
             import tasks
+
             queue = cls.get_queue()
             if queue:
                 try:
                     from rq import Retry
+
                     retry_arg = Retry(max=3, interval=[10, 30, 60])
                 except (ImportError, ModuleNotFoundError):
                     retry_arg = None
 
-                enqueue_kwargs = {'job_timeout': '3m'}
+                enqueue_kwargs = {"job_timeout": "3m"}
                 if retry_arg is not None:
-                    enqueue_kwargs['retry'] = retry_arg
+                    enqueue_kwargs["retry"] = retry_arg
 
                 job = queue.enqueue(
                     tasks.send_order_confirmation_task,
                     args=(order_id, recipient_name, recipient_email, total_amount, payment_method),
-                    **enqueue_kwargs
+                    **enqueue_kwargs,
                 )
-                logger.info(f"Enqueued order confirmation task [Job ID: {getattr(job, 'id', 'mock_id')}] for Order #{order_id}")
+                logger.info(
+                    f"Enqueued order confirmation task [Job ID: {getattr(job, 'id', 'mock_id')}] for Order #{order_id}"
+                )
                 return True
             else:
                 # Inline fallback if Redis is down or rq is not installed
@@ -84,13 +90,10 @@ class TaskService:
             return True
         try:
             import tasks
+
             queue = cls.get_queue()
             if queue:
-                job = queue.enqueue(
-                    tasks.check_low_stock_alerts_task,
-                    args=(product_ids,),
-                    job_timeout='2m'
-                )
+                job = queue.enqueue(tasks.check_low_stock_alerts_task, args=(product_ids,), job_timeout="2m")
                 logger.info(f"Enqueued low-stock alert task [Job ID: {job.id}] for {len(product_ids)} products")
                 return True
             else:

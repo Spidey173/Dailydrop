@@ -1,6 +1,7 @@
 """
 Contact service managing contact message processing and saving.
 """
+
 from typing import Optional, Tuple
 import logging
 from core.database import get_db_connection, DatabaseError
@@ -18,8 +19,9 @@ class ContactService:
     """Service providing contact message submission handling."""
 
     @staticmethod
-    def submit_message(user_id: Optional[int], name: str, email: str, phone: str,
-                       subject: str, message: str) -> Tuple[bool, str, Optional[int]]:
+    def submit_message(
+        user_id: Optional[int], name: str, email: str, phone: str, subject: str, message: str
+    ) -> Tuple[bool, str, Optional[int]]:
         """Validate and store a contact inquiry message."""
         global _CONTACT_CACHE
         name = sanitize_string(name)
@@ -34,25 +36,29 @@ class ContactService:
         try:
             with get_db_connection() as conn:
                 with conn.cursor() as cursor:
-                    cursor.execute('''
+                    cursor.execute(
+                        """
                         INSERT INTO contact_messages (user_id, name, email, phone, subject, message)
                         VALUES (%s, %s, %s, %s, %s, %s)
                         RETURNING id
-                    ''', (user_id, name, email, phone, subject, message))
+                    """,
+                        (user_id, name, email, phone, subject, message),
+                    )
                     message_id = cursor.fetchone()[0]
 
             _CONTACT_CACHE = None
             logger.info(f"Contact message #{message_id} submitted from {email}")
-            return True, 'Your message has been sent successfully!', message_id
+            return True, "Your message has been sent successfully!", message_id
         except DatabaseError as e:
             logger.error(f"Error saving contact message: {e}")
-            return False, 'Error processing your request. Please try again.', None
+            return False, "Error processing your request. Please try again.", None
 
     @staticmethod
     def get_all_messages() -> list:
         """Retrieve all contact inquiry messages from customers with in-memory caching."""
         global _CONTACT_CACHE, _CONTACT_CACHE_TIME
         import time
+
         now = time.time()
 
         if _CONTACT_CACHE is not None and (now - _CONTACT_CACHE_TIME < _CONTACT_CACHE_TTL):
@@ -60,13 +66,14 @@ class ContactService:
 
         try:
             from psycopg2.extras import RealDictCursor
+
             with get_db_connection() as conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                    cursor.execute('''
+                    cursor.execute("""
                         SELECT id, user_id, name, email, phone, subject, message, timestamp
                         FROM contact_messages
                         ORDER BY timestamp DESC
-                    ''')
+                    """)
                     rows = cursor.fetchall()
                     _CONTACT_CACHE = [dict(row) for row in rows]
                     _CONTACT_CACHE_TIME = now
@@ -82,12 +89,10 @@ class ContactService:
         try:
             with get_db_connection() as conn:
                 with conn.cursor() as cursor:
-                    cursor.execute('DELETE FROM contact_messages WHERE id = %s', (message_id,))
+                    cursor.execute("DELETE FROM contact_messages WHERE id = %s", (message_id,))
             _CONTACT_CACHE = None
             logger.info(f"Deleted contact message #{message_id}")
-            return True, 'Message deleted successfully.'
+            return True, "Message deleted successfully."
         except Exception as e:
             logger.error(f"Error deleting contact message #{message_id}: {e}")
-            return False, f'Error deleting message: {e}'
-
-
+            return False, f"Error deleting message: {e}"

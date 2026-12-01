@@ -2,6 +2,7 @@
 Product Data Repository.
 Handles product catalog retrieval, filtering, updates, tiered caching, and stock modifications.
 """
+
 import time
 import logging
 from typing import Any, Dict, List, Optional, Tuple
@@ -14,54 +15,45 @@ _PRODUCT_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
 _CACHE_TTL_SECONDS = 300.0  # 5 minutes in-memory cache for ultra-fast page loads
 
 CATEGORY_CANONICAL_MAP = {
-    'vegetables': 'Fruits & Vegetables',
-    'fruits': 'Fruits & Vegetables',
-    'fruits & vegetables': 'Fruits & Vegetables',
-    'fruits and vegetables': 'Fruits & Vegetables',
-    'fruits_vegetables': 'Fruits & Vegetables',
-    'produce': 'Fruits & Vegetables',
-    'fruit & vegetable': 'Fruits & Vegetables',
-
-    'dairy': 'Dairy & Breakfast',
-    'dairy & breakfast': 'Dairy & Breakfast',
-    'dairy and breakfast': 'Dairy & Breakfast',
-    'dairy_breakfast': 'Dairy & Breakfast',
-    'breakfast': 'Dairy & Breakfast',
-
-    'household': 'Household',
-    'household items': 'Household',
-    'household_items': 'Household',
-
-    'home & kitchen': 'Home & Kitchen',
-    'home and kitchen': 'Home & Kitchen',
-    'home kitchen': 'Home & Kitchen',
-    'home_kitchen': 'Home & Kitchen',
-    'kitchen': 'Home & Kitchen',
-
-    'baby care': 'Baby Care',
-    'baby_care': 'Baby Care',
-
-    'frozen foods': 'Frozen Foods',
-    'frozen_foods': 'Frozen Foods',
-    'frozen': 'Frozen Foods',
-
-    'personal care': 'Personal Care',
-    'personal_care': 'Personal Care',
-
-    'grocery': 'Grocery',
-    'groceries': 'Grocery',
-
-    'beverages': 'Beverages',
-    'drinks': 'Beverages',
-
-    'snacks': 'Snacks',
+    "vegetables": "Fruits & Vegetables",
+    "fruits": "Fruits & Vegetables",
+    "fruits & vegetables": "Fruits & Vegetables",
+    "fruits and vegetables": "Fruits & Vegetables",
+    "fruits_vegetables": "Fruits & Vegetables",
+    "produce": "Fruits & Vegetables",
+    "fruit & vegetable": "Fruits & Vegetables",
+    "dairy": "Dairy & Breakfast",
+    "dairy & breakfast": "Dairy & Breakfast",
+    "dairy and breakfast": "Dairy & Breakfast",
+    "dairy_breakfast": "Dairy & Breakfast",
+    "breakfast": "Dairy & Breakfast",
+    "household": "Household",
+    "household items": "Household",
+    "household_items": "Household",
+    "home & kitchen": "Home & Kitchen",
+    "home and kitchen": "Home & Kitchen",
+    "home kitchen": "Home & Kitchen",
+    "home_kitchen": "Home & Kitchen",
+    "kitchen": "Home & Kitchen",
+    "baby care": "Baby Care",
+    "baby_care": "Baby Care",
+    "frozen foods": "Frozen Foods",
+    "frozen_foods": "Frozen Foods",
+    "frozen": "Frozen Foods",
+    "personal care": "Personal Care",
+    "personal_care": "Personal Care",
+    "grocery": "Grocery",
+    "groceries": "Grocery",
+    "beverages": "Beverages",
+    "drinks": "Beverages",
+    "snacks": "Snacks",
 }
 
 
 def normalize_category(category: Optional[str]) -> str:
     """Normalize category name to standard canonical catalog name."""
     if not category:
-        return 'Grocery'
+        return "Grocery"
     cleaned = category.strip()
     return CATEGORY_CANONICAL_MAP.get(cleaned.lower(), cleaned)
 
@@ -86,6 +78,7 @@ def clear_product_cache(product_id: Optional[int] = None) -> None:
     _PRODUCT_CACHE.clear()
     try:
         from services.redis_service import RedisService
+
         RedisService.invalidate_catalog(product_id)
     except Exception as e:
         logger.debug(f"Redis catalog invalidation skipped: {e}")
@@ -96,28 +89,29 @@ def get_all_products(category: Optional[str] = None) -> List[Dict[str, Any]]:
     now = time.time()
 
     # 1. Local in-memory cache (L1: instant < 0.01ms)
-    if '__ALL__' in _PRODUCT_CACHE:
-        cached_time, all_products = _PRODUCT_CACHE['__ALL__']
+    if "__ALL__" in _PRODUCT_CACHE:
+        cached_time, all_products = _PRODUCT_CACHE["__ALL__"]
         if now - cached_time < _CACHE_TTL_SECONDS:
             if category:
-                return [p for p in all_products if is_matching_category(p.get('category', ''), category)]
+                return [p for p in all_products if is_matching_category(p.get("category", ""), category)]
             return all_products
 
     # 2. Distributed Read-Through Redis Cache (L2: distributed shared cache)
     try:
         from services.redis_service import RedisService
-        cached_catalog = RedisService.get_json('catalog:all_products')
+
+        cached_catalog = RedisService.get_json("catalog:all_products")
         if cached_catalog and isinstance(cached_catalog, list):
             for p in cached_catalog:
-                if p.get('price') is not None:
+                if p.get("price") is not None:
                     try:
-                        p['price'] = float(p['price'])
+                        p["price"] = float(p["price"])
                     except (ValueError, TypeError):
                         pass
             # Hydrate local L1 cache
-            _PRODUCT_CACHE['__ALL__'] = (now, cached_catalog)
+            _PRODUCT_CACHE["__ALL__"] = (now, cached_catalog)
             if category:
-                return [p for p in cached_catalog if is_matching_category(p.get('category', ''), category)]
+                return [p for p in cached_catalog if is_matching_category(p.get("category", ""), category)]
             return cached_catalog
     except Exception as re:
         logger.debug(f"Redis get_all_products miss/error: {re}")
@@ -126,40 +120,41 @@ def get_all_products(category: Optional[str] = None) -> List[Dict[str, Any]]:
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                cursor.execute('SELECT * FROM products ORDER BY name')
+                cursor.execute("SELECT * FROM products ORDER BY name")
                 raw_products = [dict(row) for row in cursor.fetchall()]
                 all_products = []
                 for item in raw_products:
                     # Provide frontend alias keys
-                    item['id'] = item.get('product_id')
-                    item['title'] = item.get('name')
-                    item['image'] = item.get('image_path')
-                    if item.get('price') is not None:
+                    item["id"] = item.get("product_id")
+                    item["title"] = item.get("name")
+                    item["image"] = item.get("image_path")
+                    if item.get("price") is not None:
                         try:
-                            item['price'] = float(item['price'])
+                            item["price"] = float(item["price"])
                         except (ValueError, TypeError):
                             pass
                     all_products.append(item)
 
                 # Hydrate in-memory cache
-                _PRODUCT_CACHE['__ALL__'] = (now, all_products)
+                _PRODUCT_CACHE["__ALL__"] = (now, all_products)
 
                 # Hydrate Redis distributed catalog cache (TTL: 10 minutes)
                 try:
                     from services.redis_service import RedisService
-                    RedisService.set_json('catalog:all_products', all_products)
+
+                    RedisService.set_json("catalog:all_products", all_products)
                 except Exception:
                     pass
 
                 if category:
-                    return [p for p in all_products if is_matching_category(p.get('category', ''), category)]
+                    return [p for p in all_products if is_matching_category(p.get("category", ""), category)]
                 return all_products
     except Exception as e:
         logger.error(f"Error retrieving products: {e}")
-        if '__ALL__' in _PRODUCT_CACHE:
-            all_products = _PRODUCT_CACHE['__ALL__'][1]
+        if "__ALL__" in _PRODUCT_CACHE:
+            all_products = _PRODUCT_CACHE["__ALL__"][1]
             if category:
-                return [p for p in all_products if is_matching_category(p.get('category', ''), category)]
+                return [p for p in all_products if is_matching_category(p.get("category", ""), category)]
             return all_products
         raise DatabaseError(f"Failed to retrieve products: {e}") from e
 
@@ -169,12 +164,13 @@ def get_product_by_id(product_id: int) -> Optional[Dict[str, Any]]:
     # 1. Local memory cache (L1: instant < 0.01ms)
     for _, (_, products) in _PRODUCT_CACHE.items():
         for p in products:
-            if p.get('product_id') == product_id or p.get('id') == product_id:
+            if p.get("product_id") == product_id or p.get("id") == product_id:
                 return p
 
     # 2. Distributed Redis Cache (L2)
     try:
         from services.redis_service import RedisService
+
         cached_p = RedisService.get_json(f"catalog:product:{product_id}")
         if cached_p and isinstance(cached_p, dict):
             return cached_p
@@ -185,20 +181,21 @@ def get_product_by_id(product_id: int) -> Optional[Dict[str, Any]]:
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                cursor.execute('SELECT * FROM products WHERE product_id = %s', (product_id,))
+                cursor.execute("SELECT * FROM products WHERE product_id = %s", (product_id,))
                 result = cursor.fetchone()
                 if result:
                     item = dict(result)
-                    item['id'] = item.get('product_id')
-                    item['title'] = item.get('name')
-                    item['image'] = item.get('image_path')
-                    if item.get('price') is not None:
+                    item["id"] = item.get("product_id")
+                    item["title"] = item.get("name")
+                    item["image"] = item.get("image_path")
+                    if item.get("price") is not None:
                         try:
-                            item['price'] = float(item['price'])
+                            item["price"] = float(item["price"])
                         except (ValueError, TypeError):
                             pass
                     try:
                         from services.redis_service import RedisService
+
                         RedisService.set_json(f"catalog:product:{product_id}", item, ttl=600)
                     except Exception:
                         pass
@@ -220,29 +217,29 @@ def get_product_by_name(name: str) -> Optional[Dict[str, Any]]:
     # Check local memory cache
     for _, (_, products) in _PRODUCT_CACHE.items():
         for p in products:
-            if p.get('name', '').lower() == cleaned.lower():
+            if p.get("name", "").lower() == cleaned.lower():
                 return p
 
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                cursor.execute('SELECT * FROM products WHERE LOWER(name) = LOWER(%s) LIMIT 1', (cleaned,))
+                cursor.execute("SELECT * FROM products WHERE LOWER(name) = LOWER(%s) LIMIT 1", (cleaned,))
                 result = cursor.fetchone()
                 if not result:
                     # Also try partial matching if name contains packaging specs
                     cursor.execute(
-                        'SELECT * FROM products WHERE name ILIKE %s ORDER BY LENGTH(name) ASC LIMIT 1',
-                        (f"%{cleaned}%",)
+                        "SELECT * FROM products WHERE name ILIKE %s ORDER BY LENGTH(name) ASC LIMIT 1",
+                        (f"%{cleaned}%",),
                     )
                     result = cursor.fetchone()
                 if result:
                     item = dict(result)
-                    item['id'] = item.get('product_id')
-                    item['title'] = item.get('name')
-                    item['image'] = item.get('image_path')
-                    if item.get('price') is not None:
+                    item["id"] = item.get("product_id")
+                    item["title"] = item.get("name")
+                    item["image"] = item.get("image_path")
+                    if item.get("price") is not None:
                         try:
-                            item['price'] = float(item['price'])
+                            item["price"] = float(item["price"])
                         except (ValueError, TypeError):
                             pass
                     return item
@@ -258,7 +255,7 @@ def update_product_price(product_id: int, price: float) -> bool:
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
-                cursor.execute('UPDATE products SET price = %s WHERE product_id = %s', (price, product_id))
+                cursor.execute("UPDATE products SET price = %s WHERE product_id = %s", (price, product_id))
                 updated = cursor.rowcount > 0
 
         if updated:
@@ -275,13 +272,14 @@ def update_product_stock(product_id: int, stock: int) -> bool:
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
-                cursor.execute('UPDATE products SET stock = %s WHERE product_id = %s', (stock, product_id))
+                cursor.execute("UPDATE products SET stock = %s WHERE product_id = %s", (stock, product_id))
                 updated = cursor.rowcount > 0
 
         if updated:
             clear_product_cache(product_id)
             try:
                 from services.redis_service import RedisService
+
                 RedisService.set_stock(product_id, stock)
             except Exception:
                 pass
@@ -291,10 +289,16 @@ def update_product_stock(product_id: int, stock: int) -> bool:
         raise DatabaseError(f"Failed to update product stock: {e}") from e
 
 
-def update_product(product_id: int, name: Optional[str] = None, price: Optional[float] = None,
-                   category: Optional[str] = None, subcategory: Optional[str] = None,
-                   image_path: Optional[str] = None, description: Optional[str] = None,
-                   stock: Optional[int] = None) -> bool:
+def update_product(
+    product_id: int,
+    name: Optional[str] = None,
+    price: Optional[float] = None,
+    category: Optional[str] = None,
+    subcategory: Optional[str] = None,
+    image_path: Optional[str] = None,
+    description: Optional[str] = None,
+    stock: Optional[int] = None,
+) -> bool:
     """Update all or selected fields of an existing product in the catalog."""
     updates = []
     params = []
@@ -337,6 +341,7 @@ def update_product(product_id: int, name: Optional[str] = None, price: Optional[
             if stock is not None:
                 try:
                     from services.redis_service import RedisService
+
                     RedisService.set_stock(product_id, int(stock))
                 except Exception:
                     pass
@@ -346,27 +351,38 @@ def update_product(product_id: int, name: Optional[str] = None, price: Optional[
         raise DatabaseError(f"Failed to update product: {e}") from e
 
 
-def add_product(name: str, price: float, category: str, subcategory: str = '',
-                image_path: str = '/static/product-placeholder.svg', description: str = '', stock: int = 50) -> Optional[int]:
+def add_product(
+    name: str,
+    price: float,
+    category: str,
+    subcategory: str = "",
+    image_path: str = "/static/product-placeholder.svg",
+    description: str = "",
+    stock: int = 50,
+) -> Optional[int]:
     """Add a new product to the database catalog."""
     category = normalize_category(category)
     pid = None
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                cursor.execute('''
+                cursor.execute(
+                    """
                     INSERT INTO products (name, price, category, subcategory, image_path, description, stock)
                     VALUES (%s, %s, %s, %s, %s, %s, %s)
                     RETURNING product_id
-                ''', (name, price, category, subcategory, image_path, description, stock))
+                """,
+                    (name, price, category, subcategory, image_path, description, stock),
+                )
                 row = cursor.fetchone()
                 if row:
-                    pid = row['product_id']
+                    pid = row["product_id"]
 
         if pid:
             clear_product_cache(pid)
             try:
                 from services.redis_service import RedisService
+
                 RedisService.set_stock(pid, stock)
             except Exception:
                 pass
@@ -383,13 +399,14 @@ def delete_product(product_id: int) -> bool:
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
-                cursor.execute('DELETE FROM products WHERE product_id = %s', (product_id,))
+                cursor.execute("DELETE FROM products WHERE product_id = %s", (product_id,))
                 deleted = cursor.rowcount > 0
 
         if deleted:
             clear_product_cache(product_id)
             try:
                 from services.redis_service import RedisService
+
                 RedisService.delete(RedisService.stock_key(product_id))
             except Exception:
                 pass
@@ -400,10 +417,7 @@ def delete_product(product_id: int) -> bool:
 
 
 def get_products_paginated(
-    page: int = 1,
-    per_page: int = 12,
-    category: Optional[str] = None,
-    search: Optional[str] = None
+    page: int = 1, per_page: int = 12, category: Optional[str] = None, search: Optional[str] = None
 ) -> Dict[str, Any]:
     """
     Retrieve products with pagination, optional category filtering, and keyword search.
@@ -412,6 +426,7 @@ def get_products_paginated(
         Dict with keys: success, products, total, page, per_page, pages
     """
     import math
+
     page = max(1, int(page))
     per_page = max(1, min(500, int(per_page)))
 
@@ -419,11 +434,12 @@ def get_products_paginated(
     if search:
         s = search.lower().strip()
         all_products = [
-            p for p in all_products
-            if s in (p.get('name') or p.get('title') or '').lower()
-            or s in (p.get('description') or '').lower()
-            or s in (p.get('subcategory') or '').lower()
-            or s in (p.get('category') or '').lower()
+            p
+            for p in all_products
+            if s in (p.get("name") or p.get("title") or "").lower()
+            or s in (p.get("description") or "").lower()
+            or s in (p.get("subcategory") or "").lower()
+            or s in (p.get("category") or "").lower()
         ]
 
     total = len(all_products)
@@ -432,22 +448,14 @@ def get_products_paginated(
     end_idx = start_idx + per_page
     products = all_products[start_idx:end_idx]
 
-    return {
-        'success': True,
-        'products': products,
-        'total': total,
-        'page': page,
-        'per_page': per_page,
-        'pages': pages
-    }
+    return {"success": True, "products": products, "total": total, "page": page, "per_page": per_page, "pages": pages}
 
 
 def get_low_stock_products(threshold: int = 10) -> List[Dict[str, Any]]:
     """Retrieve products where stock is equal to or below the given threshold using in-memory catalog."""
     try:
         all_products = get_all_products()
-        return [p for p in all_products if (p.get('stock') or 50) <= threshold]
+        return [p for p in all_products if (p.get("stock") or 50) <= threshold]
     except Exception as e:
         logger.error(f"Error retrieving low stock products: {e}")
         return []
-

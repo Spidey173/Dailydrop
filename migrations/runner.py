@@ -36,7 +36,7 @@ def get_applied_migrations() -> List[str]:
                 cursor.execute("SELECT version FROM schema_migrations ORDER BY version ASC")
                 rows = cursor.fetchall()
                 for r in rows:
-                    val = r['version'] if isinstance(r, dict) else r[0]
+                    val = r["version"] if isinstance(r, dict) else r[0]
                     applied.append(val)
     except Exception as e:
         logger.warning(f"Could not query schema_migrations: {e}")
@@ -73,10 +73,7 @@ def run_migrations() -> Tuple[int, List[str]]:
                     # Execute migration script
                     cursor.execute(sql_content)
                     # Record migration in schema_migrations audit log
-                    cursor.execute(
-                        "INSERT INTO schema_migrations (version) VALUES (%s)",
-                        (version,)
-                    )
+                    cursor.execute("INSERT INTO schema_migrations (version) VALUES (%s)", (version,))
             logger.info(f"✓ Migration {version} applied successfully.")
             applied_this_run.append(version)
         except Exception as e:
@@ -93,6 +90,7 @@ def run_migrations() -> Tuple[int, List[str]]:
 
 if __name__ == "__main__":
     import sys
+
     try:
         count, versions = run_migrations()
         print(f"Migration run complete: {count} applied ({versions})")

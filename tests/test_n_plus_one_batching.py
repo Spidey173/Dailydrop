@@ -1,6 +1,7 @@
 """
 Tests verifying elimination of N+1 database queries during cart validation and inventory reservation.
 """
+
 import pytest
 from app import create_app
 from core.database import get_db_connection
@@ -10,7 +11,7 @@ from services.inventory_reservation_service import InventoryReservationService
 
 @pytest.fixture
 def test_app():
-    app = create_app('testing')
+    app = create_app("testing")
     with app.app_context():
         yield app
 
@@ -24,7 +25,7 @@ def test_catalog_validation_batches_product_lookup(test_app):
         with conn.cursor() as cur:
             cur.execute("SELECT product_id, name, price, stock FROM products LIMIT 3")
             rows = cur.fetchall()
-            pids = [r['product_id'] if isinstance(r, dict) else r[0] for r in rows]
+            pids = [r["product_id"] if isinstance(r, dict) else r[0] for r in rows]
 
     cart = [{"product_id": pid, "quantity": 1} for pid in pids]
 
@@ -48,9 +49,7 @@ def test_catalog_validation_batches_product_lookup(test_app):
     with get_db_connection() as conn:
         with conn.cursor() as raw_cur:
             proxy_cur = QueryCountingCursor(raw_cur)
-            valid, err, resolved, item_qtys, total = CatalogValidationService.validate_and_resolve_cart(
-                proxy_cur, cart
-            )
+            valid, err, resolved, item_qtys, total = CatalogValidationService.validate_and_resolve_cart(proxy_cur, cart)
 
     assert valid is True
     assert len(resolved) == 3
@@ -68,13 +67,13 @@ def test_inventory_reservation_avoids_requerying_stock(test_app):
         with conn.cursor() as cur:
             cur.execute("SELECT product_id, name, price, stock FROM products LIMIT 3")
             rows = cur.fetchall()
-            pids = [r['product_id'] if isinstance(r, dict) else r[0] for r in rows]
+            pids = [r["product_id"] if isinstance(r, dict) else r[0] for r in rows]
             stocks = {
-                (r['product_id'] if isinstance(r, dict) else r[0]): (r['stock'] if isinstance(r, dict) else r[3])
+                (r["product_id"] if isinstance(r, dict) else r[0]): (r["stock"] if isinstance(r, dict) else r[3])
                 for r in rows
             }
             names = {
-                (r['product_id'] if isinstance(r, dict) else r[0]): (r['name'] if isinstance(r, dict) else r[1])
+                (r["product_id"] if isinstance(r, dict) else r[0]): (r["name"] if isinstance(r, dict) else r[1])
                 for r in rows
             }
 
@@ -104,11 +103,7 @@ def test_inventory_reservation_avoids_requerying_stock(test_app):
         with conn.cursor() as raw_cur:
             proxy_cur = QueryCountingCursor(raw_cur)
             ok, err, decs = InventoryReservationService.reserve_inventory(
-                cursor=proxy_cur,
-                conn=conn,
-                item_quantities=item_quantities,
-                item_stocks=stocks,
-                item_names=names
+                cursor=proxy_cur, conn=conn, item_quantities=item_quantities, item_stocks=stocks, item_names=names
             )
 
     assert ok is True

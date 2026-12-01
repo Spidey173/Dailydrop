@@ -2,6 +2,7 @@
 User Data Repository.
 Handles user persistence, identity lookups, and in-memory session caching.
 """
+
 import time
 import logging
 from typing import Any, Dict, Optional, Tuple
@@ -40,12 +41,12 @@ def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                cursor.execute('SELECT * FROM users WHERE LOWER(email) = LOWER(%s)', (normalized_email,))
+                cursor.execute("SELECT * FROM users WHERE LOWER(email) = LOWER(%s)", (normalized_email,))
                 result = cursor.fetchone()
                 if result:
                     user_dict = dict(result)
                     _USER_EMAIL_CACHE[normalized_email] = (now, user_dict)
-                    _USER_ID_CACHE[user_dict['id']] = (now, user_dict)
+                    _USER_ID_CACHE[user_dict["id"]] = (now, user_dict)
                     return user_dict
                 return None
     except Exception as e:
@@ -68,13 +69,13 @@ def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                cursor.execute('SELECT * FROM users WHERE id = %s', (user_id,))
+                cursor.execute("SELECT * FROM users WHERE id = %s", (user_id,))
                 result = cursor.fetchone()
                 if result:
                     user_dict = dict(result)
                     _USER_ID_CACHE[user_id] = (now, user_dict)
-                    if user_dict.get('email'):
-                        _USER_EMAIL_CACHE[user_dict['email'].lower().strip()] = (now, user_dict)
+                    if user_dict.get("email"):
+                        _USER_EMAIL_CACHE[user_dict["email"].lower().strip()] = (now, user_dict)
                     return user_dict
                 return None
     except Exception as e:

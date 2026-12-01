@@ -3,6 +3,7 @@ Analytics Data Repository.
 Handles unified multi-table executive aggregation, RFM customer segmentation,
 cohort retention analysis, ABC inventory classification, and market basket affinities.
 """
+
 import json
 import time
 import logging
@@ -28,24 +29,24 @@ def _get_fallback_rfm_customers() -> List[Dict[str, Any]]:
             users_map: Dict[int, Dict[str, Any]] = {}
             now = datetime.now(timezone.utc)
             for o in orders:
-                uid = o.get('user_id')
+                uid = o.get("user_id")
                 if not uid:
                     continue
                 if uid not in users_map:
                     users_map[uid] = {
-                        'user_id': uid,
-                        'name': str(o.get('full_name') or 'Customer'),
-                        'email': str(o.get('user_email') or ''),
-                        'phone': str(o.get('phone_number') or ''),
-                        'city': str(o.get('city') or 'Bangalore'),
-                        'total_orders': 0,
-                        'total_spend': 0.0,
-                        'last_order_date': None,
+                        "user_id": uid,
+                        "name": str(o.get("full_name") or "Customer"),
+                        "email": str(o.get("user_email") or ""),
+                        "phone": str(o.get("phone_number") or ""),
+                        "city": str(o.get("city") or "Bangalore"),
+                        "total_orders": 0,
+                        "total_spend": 0.0,
+                        "last_order_date": None,
                     }
                 u = users_map[uid]
-                u['total_orders'] += 1
-                u['total_spend'] += float(o.get('total_amount') or 0.0)
-                odate = o.get('order_date')
+                u["total_orders"] += 1
+                u["total_spend"] += float(o.get("total_amount") or 0.0)
+                odate = o.get("order_date")
                 if isinstance(odate, str):
                     try:
                         dt = datetime.fromisoformat(odate[:19])
@@ -57,26 +58,30 @@ def _get_fallback_rfm_customers() -> List[Dict[str, Any]]:
                     dt = now
                 if dt.tzinfo is None:
                     dt = dt.replace(tzinfo=timezone.utc)
-                if u['last_order_date'] is None or dt > u['last_order_date']:
-                    u['last_order_date'] = dt
+                if u["last_order_date"] is None or dt > u["last_order_date"]:
+                    u["last_order_date"] = dt
 
             if len(users_map) >= 1:
                 cust_list = list(users_map.values())
                 for c in cust_list:
-                    c['total_spend'] = round(c['total_spend'], 2)
-                    c['avg_order_value'] = round(c['total_spend'] / c['total_orders'], 2) if c['total_orders'] > 0 else 0.0
-                    rec = (now - c['last_order_date']).days if c['last_order_date'] else 99
-                    c['recency_days'] = max(0, rec)
-                    c['last_order_str'] = c['last_order_date'].strftime('%Y-%m-%d %H:%M') if c['last_order_date'] else 'N/A'
-                    if c['recency_days'] >= 15:
-                        c['segment'] = 'At Risk (High Value Churn)'
-                    elif c['total_spend'] >= 5000:
-                        c['segment'] = 'Champions (VIP)'
-                    elif c['total_orders'] >= 5:
-                        c['segment'] = 'Loyal Regulars'
+                    c["total_spend"] = round(c["total_spend"], 2)
+                    c["avg_order_value"] = (
+                        round(c["total_spend"] / c["total_orders"], 2) if c["total_orders"] > 0 else 0.0
+                    )
+                    rec = (now - c["last_order_date"]).days if c["last_order_date"] else 99
+                    c["recency_days"] = max(0, rec)
+                    c["last_order_str"] = (
+                        c["last_order_date"].strftime("%Y-%m-%d %H:%M") if c["last_order_date"] else "N/A"
+                    )
+                    if c["recency_days"] >= 15:
+                        c["segment"] = "At Risk (High Value Churn)"
+                    elif c["total_spend"] >= 5000:
+                        c["segment"] = "Champions (VIP)"
+                    elif c["total_orders"] >= 5:
+                        c["segment"] = "Loyal Regulars"
                     else:
-                        c['segment'] = 'Recent / Promising'
-                cust_list.sort(key=lambda x: x['total_spend'], reverse=True)
+                        c["segment"] = "Recent / Promising"
+                cust_list.sort(key=lambda x: x["total_spend"], reverse=True)
                 return cust_list
     except Exception as e:
         logger.debug(f"Fallback customer segmentation: {e}")
@@ -106,30 +111,30 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
     date_list = []
     current_date = start_date
     while current_date <= end_date:
-        date_list.append(current_date.strftime('%Y-%m-%d'))
+        date_list.append(current_date.strftime("%Y-%m-%d"))
         current_date += timedelta(days=1)
 
     try:
         # Pre-build product->category map from in-memory catalog (0ms)
         all_products = get_all_products()
-        prod_cat_map = {p['name'].lower(): p.get('category', 'Grocery') for p in all_products}
+        prod_cat_map = {p["name"].lower(): p.get("category", "Grocery") for p in all_products}
 
         category_totals = {
-            'Grocery': 0.0,
-            'Vegetables': 0.0,
-            'Dairy & Breakfast': 0.0,
-            'Snacks': 0.0,
-            'Beverages': 0.0,
-            'Frozen Foods': 0.0,
-            'Household': 0.0,
-            'Home & Kitchen': 0.0,
-            'Personal Care': 0.0,
-            'Baby Care': 0.0
+            "Grocery": 0.0,
+            "Vegetables": 0.0,
+            "Dairy & Breakfast": 0.0,
+            "Snacks": 0.0,
+            "Beverages": 0.0,
+            "Frozen Foods": 0.0,
+            "Household": 0.0,
+            "Home & Kitchen": 0.0,
+            "Personal Care": 0.0,
+            "Baby Care": 0.0,
         }
 
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                cursor.execute('''
+                cursor.execute("""
                     SELECT 
                         (SELECT COUNT(*) FROM orders) AS total_orders,
                         (SELECT COUNT(*) FROM users) AS total_users,
@@ -160,29 +165,31 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                                 GROUP BY 1
                             ) c
                         ) AS category_rows;
-                ''')
+                """)
                 row = cursor.fetchone()
 
-                total_orders = int(row['total_orders'] or 0)
-                total_revenue = float(row['total_revenue'] or 0.0)
+                total_orders = int(row["total_orders"] or 0)
+                total_revenue = float(row["total_revenue"] or 0.0)
                 avg_order_value = round(total_revenue / total_orders, 2) if total_orders > 0 else 0.0
 
                 # Process sales data
-                sales_dict = {str(item['sale_date']): float(item['daily_total'] or 0) for item in (row['sales_rows'] or [])}
+                sales_dict = {
+                    str(item["sale_date"]): float(item["daily_total"] or 0) for item in (row["sales_rows"] or [])
+                }
                 sales_data = [sales_dict.get(date, 0.0) for date in date_list]
 
                 # Process hourly distribution
                 hour_counts = {f"{h:02d}:00": 0 for h in range(24)}
-                for h in (row['hourly_rows'] or []):
-                    if h.get('order_hour') is not None:
+                for h in row["hourly_rows"] or []:
+                    if h.get("order_hour") is not None:
                         h_str = f"{int(h['order_hour']):02d}:00"
-                        hour_counts[h_str] = int(h['count'])
+                        hour_counts[h_str] = int(h["count"])
 
                 # Process category totals from SQL aggregate
-                for c in (row.get('category_rows') or []):
-                    if isinstance(c, dict) and c.get('category'):
-                        cat_name = c['category']
-                        rev = float(c.get('cat_revenue') or 0.0)
+                for c in row.get("category_rows") or []:
+                    if isinstance(c, dict) and c.get("category"):
+                        cat_name = c["category"]
+                        rev = float(c.get("cat_revenue") or 0.0)
                         category_totals[cat_name] = round(category_totals.get(cat_name, 0.0) + rev, 2)
 
                 # Fallback if order_items has not yet been populated
@@ -190,15 +197,15 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                     cursor.execute("SELECT products_ordered FROM orders LIMIT 200")
                     for cord in cursor.fetchall():
                         try:
-                            raw_items = cord['products_ordered'] if isinstance(cord, dict) else cord[0]
+                            raw_items = cord["products_ordered"] if isinstance(cord, dict) else cord[0]
                             items = json.loads(raw_items) if isinstance(raw_items, str) else raw_items
                             if not isinstance(items, list):
                                 continue
                             for item in items:
-                                name = (item.get('name') or '').lower()
-                                price = float(item.get('price', 0))
-                                qty = int(item.get('quantity', 1))
-                                cat = prod_cat_map.get(name, 'Grocery')
+                                name = (item.get("name") or "").lower()
+                                price = float(item.get("price", 0))
+                                qty = int(item.get("quantity", 1))
+                                cat = prod_cat_map.get(name, "Grocery")
                                 category_totals[cat] = round(category_totals.get(cat, 0.0) + (price * qty), 2)
                         except Exception:
                             continue
@@ -317,19 +324,21 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                         ORDER BY total_spend DESC;
                     """)
                     for r in cursor.fetchall():
-                        rfm_customers.append({
-                            'user_id': int(r['user_id']),
-                            'name': str(r['name'] or 'Valued Customer'),
-                            'email': str(r['email'] or 'customer@dailydrop.com'),
-                            'phone': str(r['phone'] or '+91 98765 00000'),
-                            'city': str(r['city'] or 'Bangalore'),
-                            'total_orders': int(r['total_orders'] or 0),
-                            'total_spend': float(r['total_spend'] or 0.0),
-                            'avg_order_value': float(r['avg_order_value'] or 0.0),
-                            'recency_days': int(r['recency_days'] or 0),
-                            'last_order_str': str(r['last_order_str'] or 'N/A'),
-                            'segment': str(r['segment'])
-                        })
+                        rfm_customers.append(
+                            {
+                                "user_id": int(r["user_id"]),
+                                "name": str(r["name"] or "Valued Customer"),
+                                "email": str(r["email"] or "customer@dailydrop.com"),
+                                "phone": str(r["phone"] or "+91 98765 00000"),
+                                "city": str(r["city"] or "Bangalore"),
+                                "total_orders": int(r["total_orders"] or 0),
+                                "total_spend": float(r["total_spend"] or 0.0),
+                                "avg_order_value": float(r["avg_order_value"] or 0.0),
+                                "recency_days": int(r["recency_days"] or 0),
+                                "last_order_str": str(r["last_order_str"] or "N/A"),
+                                "segment": str(r["segment"]),
+                            }
+                        )
                 except Exception as e:
                     logger.debug(f"SQL rfm_customers error: {e}")
 
@@ -404,12 +413,14 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                         LIMIT 6;
                     """)
                     for r in cursor.fetchall():
-                        market_basket.append({
-                            'product_a': str(r['product_a']),
-                            'product_b': str(r['product_b']),
-                            'pair_orders': int(r['pair_orders']),
-                            'lift': float(r['lift']) if r['lift'] is not None else 1.0
-                        })
+                        market_basket.append(
+                            {
+                                "product_a": str(r["product_a"]),
+                                "product_b": str(r["product_b"]),
+                                "pair_orders": int(r["pair_orders"]),
+                                "lift": float(r["lift"]) if r["lift"] is not None else 1.0,
+                            }
+                        )
                 except Exception:
                     pass
 
@@ -455,16 +466,21 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                     cohort_rows = cursor.fetchall()
                     cohort_map = {}
                     for r in cohort_rows:
-                        c_name = str(r['cohort'])
+                        c_name = str(r["cohort"])
                         if c_name not in cohort_map:
                             cohort_map[c_name] = {
-                                'cohort': c_name,
-                                'total_users': int(r['total_users']),
-                                'm0': None, 'm1': None, 'm2': None, 'm3': None, 'm4': None, 'm5': None
+                                "cohort": c_name,
+                                "total_users": int(r["total_users"]),
+                                "m0": None,
+                                "m1": None,
+                                "m2": None,
+                                "m3": None,
+                                "m4": None,
+                                "m5": None,
                             }
-                        m_idx = int(r['month_number'])
+                        m_idx = int(r["month_number"])
                         if 0 <= m_idx <= 5:
-                            cohort_map[c_name][f'm{m_idx}'] = float(r['retention_rate'])
+                            cohort_map[c_name][f"m{m_idx}"] = float(r["retention_rate"])
                     cohort_matrix = list(cohort_map.values())
                 except Exception:
                     pass
@@ -475,42 +491,42 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                 if not cohort_matrix:
                     cohort_matrix = []
 
-                at_risk_list = [c for c in rfm_customers if 'At Risk' in c.get('segment', '')]
-                vip_list = [c for c in rfm_customers if 'Champions' in c.get('segment', '')]
-                loyal_list = [c for c in rfm_customers if 'Loyal' in c.get('segment', '')]
-                at_risk_spend_val = sum(float(c.get('total_spend', 0.0)) for c in at_risk_list)
-                vip_spend_val = sum(float(c.get('total_spend', 0.0)) for c in vip_list)
+                at_risk_list = [c for c in rfm_customers if "At Risk" in c.get("segment", "")]
+                vip_list = [c for c in rfm_customers if "Champions" in c.get("segment", "")]
+                loyal_list = [c for c in rfm_customers if "Loyal" in c.get("segment", "")]
+                at_risk_spend_val = sum(float(c.get("total_spend", 0.0)) for c in at_risk_list)
+                vip_spend_val = sum(float(c.get("total_spend", 0.0)) for c in vip_list)
 
                 analytics_result = {
-                    'stats': {
-                        'total_orders': total_orders,
-                        'total_users': int(row['total_users'] or 0),
-                        'total_products': int(row['total_products'] or 0),
-                        'total_contacts': int(row['total_contacts'] or 0),
-                        'total_revenue': total_revenue,
-                        'avg_order_value': avg_order_value,
+                    "stats": {
+                        "total_orders": total_orders,
+                        "total_users": int(row["total_users"] or 0),
+                        "total_products": int(row["total_products"] or 0),
+                        "total_contacts": int(row["total_contacts"] or 0),
+                        "total_revenue": total_revenue,
+                        "avg_order_value": avg_order_value,
                     },
-                    'sales': {
-                        'labels': date_list,
-                        'data': sales_data,
-                        'min_date': start_date.strftime('%Y-%m-%d'),
-                        'max_date': end_date.strftime('%Y-%m-%d')
+                    "sales": {
+                        "labels": date_list,
+                        "data": sales_data,
+                        "min_date": start_date.strftime("%Y-%m-%d"),
+                        "max_date": end_date.strftime("%Y-%m-%d"),
                     },
-                    'categories': category_totals,
-                    'hourly': hour_counts,
-                    'city_sla': city_sla,
-                    'rfm_summary': rfm_summary,
-                    'rfm_customers': rfm_customers,
-                    'at_risk_customers': at_risk_list,
-                    'vip_customers': vip_list,
-                    'loyal_customers': loyal_list,
-                    'at_risk_count': len(at_risk_list),
-                    'vip_count': len(vip_list),
-                    'at_risk_spend': at_risk_spend_val,
-                    'vip_spend': vip_spend_val,
-                    'abc_summary': abc_summary,
-                    'cohort_matrix': cohort_matrix,
-                    'market_basket': market_basket
+                    "categories": category_totals,
+                    "hourly": hour_counts,
+                    "city_sla": city_sla,
+                    "rfm_summary": rfm_summary,
+                    "rfm_customers": rfm_customers,
+                    "at_risk_customers": at_risk_list,
+                    "vip_customers": vip_list,
+                    "loyal_customers": loyal_list,
+                    "at_risk_count": len(at_risk_list),
+                    "vip_count": len(vip_list),
+                    "at_risk_spend": at_risk_spend_val,
+                    "vip_spend": vip_spend_val,
+                    "abc_summary": abc_summary,
+                    "cohort_matrix": cohort_matrix,
+                    "market_basket": market_basket,
                 }
 
                 _ANALYTICS_CACHE[cache_key] = (now, analytics_result)
@@ -522,23 +538,23 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                 with conn.cursor(cursor_factory=RealDictCursor) as cursor:
                     cursor.execute("SELECT COUNT(*) as c FROM orders")
                     r_ord = cursor.fetchone()
-                    total_orders = int(r_ord['c'] if isinstance(r_ord, dict) else r_ord[0]) if r_ord else 0
+                    total_orders = int(r_ord["c"] if isinstance(r_ord, dict) else r_ord[0]) if r_ord else 0
 
                     cursor.execute("SELECT COUNT(*) as c FROM users")
                     r_usr = cursor.fetchone()
-                    total_users = int(r_usr['c'] if isinstance(r_usr, dict) else r_usr[0]) if r_usr else 0
+                    total_users = int(r_usr["c"] if isinstance(r_usr, dict) else r_usr[0]) if r_usr else 0
 
                     cursor.execute("SELECT COUNT(*) as c FROM products")
                     r_prd = cursor.fetchone()
-                    total_products = int(r_prd['c'] if isinstance(r_prd, dict) else r_prd[0]) if r_prd else 0
+                    total_products = int(r_prd["c"] if isinstance(r_prd, dict) else r_prd[0]) if r_prd else 0
 
                     cursor.execute("SELECT COUNT(*) as c FROM contact_messages")
                     r_cnt = cursor.fetchone()
-                    total_contacts = int(r_cnt['c'] if isinstance(r_cnt, dict) else r_cnt[0]) if r_cnt else 0
+                    total_contacts = int(r_cnt["c"] if isinstance(r_cnt, dict) else r_cnt[0]) if r_cnt else 0
 
                     cursor.execute("SELECT COALESCE(SUM(total_amount), 0) as s FROM orders")
                     r_rev = cursor.fetchone()
-                    total_revenue = float(r_rev['s'] if isinstance(r_rev, dict) else r_rev[0]) if r_rev else 0.0
+                    total_revenue = float(r_rev["s"] if isinstance(r_rev, dict) else r_rev[0]) if r_rev else 0.0
 
                     avg_order_value = round(total_revenue / total_orders, 2) if total_orders > 0 else 0.0
 
@@ -548,9 +564,9 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                     sales_dict = {}
                     hour_counts = {f"{h:02d}:00": 0 for h in range(24)}
                     for orow in all_ord_rows:
-                        odate = orow.get('order_date') if isinstance(orow, dict) else orow[0]
-                        otot = orow.get('total_amount') if isinstance(orow, dict) else orow[1]
-                        oprod = orow.get('products_ordered') if isinstance(orow, dict) else orow[2]
+                        odate = orow.get("order_date") if isinstance(orow, dict) else orow[0]
+                        otot = orow.get("total_amount") if isinstance(orow, dict) else orow[1]
+                        oprod = orow.get("products_ordered") if isinstance(orow, dict) else orow[2]
                         if odate:
                             dt_str = str(odate)[:10]
                             sales_dict[dt_str] = round(sales_dict.get(dt_str, 0.0) + float(otot or 0), 2)
@@ -564,10 +580,10 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                             items = json.loads(oprod) if isinstance(oprod, str) else oprod
                             if isinstance(items, list):
                                 for item in items:
-                                    name = (item.get('name') or '').lower()
-                                    price = float(item.get('price', 0))
-                                    qty = int(item.get('quantity', 1))
-                                    cat = prod_cat_map.get(name, 'Grocery')
+                                    name = (item.get("name") or "").lower()
+                                    price = float(item.get("price", 0))
+                                    qty = int(item.get("quantity", 1))
+                                    cat = prod_cat_map.get(name, "Grocery")
                                     category_totals[cat] = round(category_totals.get(cat, 0.0) + (price * qty), 2)
                         except Exception:
                             pass
@@ -575,40 +591,40 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                     sales_data = [sales_dict.get(date, 0.0) for date in date_list]
 
                     fallback_cust = _get_fallback_rfm_customers()
-                    at_risk_fb = [c for c in fallback_cust if 'At Risk' in c.get('segment', '')]
-                    vip_fb = [c for c in fallback_cust if 'Champions' in c.get('segment', '')]
-                    loyal_fb = [c for c in fallback_cust if 'Loyal' in c.get('segment', '')]
+                    at_risk_fb = [c for c in fallback_cust if "At Risk" in c.get("segment", "")]
+                    vip_fb = [c for c in fallback_cust if "Champions" in c.get("segment", "")]
+                    loyal_fb = [c for c in fallback_cust if "Loyal" in c.get("segment", "")]
 
                     analytics_result = {
-                        'stats': {
-                            'total_orders': total_orders,
-                            'total_users': total_users,
-                            'total_products': total_products,
-                            'total_contacts': total_contacts,
-                            'total_revenue': total_revenue,
-                            'avg_order_value': avg_order_value,
+                        "stats": {
+                            "total_orders": total_orders,
+                            "total_users": total_users,
+                            "total_products": total_products,
+                            "total_contacts": total_contacts,
+                            "total_revenue": total_revenue,
+                            "avg_order_value": avg_order_value,
                         },
-                        'sales': {
-                            'labels': date_list,
-                            'data': sales_data,
-                            'min_date': start_date.strftime('%Y-%m-%d'),
-                            'max_date': end_date.strftime('%Y-%m-%d')
+                        "sales": {
+                            "labels": date_list,
+                            "data": sales_data,
+                            "min_date": start_date.strftime("%Y-%m-%d"),
+                            "max_date": end_date.strftime("%Y-%m-%d"),
                         },
-                        'categories': category_totals,
-                        'hourly': hour_counts,
-                        'city_sla': [],
-                        'rfm_summary': [],
-                        'rfm_customers': fallback_cust,
-                        'at_risk_customers': at_risk_fb,
-                        'vip_customers': vip_fb,
-                        'loyal_customers': loyal_fb,
-                        'at_risk_count': len(at_risk_fb),
-                        'vip_count': len(vip_fb),
-                        'at_risk_spend': sum(float(c.get('total_spend', 0.0)) for c in at_risk_fb),
-                        'vip_spend': sum(float(c.get('total_spend', 0.0)) for c in vip_fb),
-                        'abc_summary': [],
-                        'cohort_matrix': [],
-                        'market_basket': []
+                        "categories": category_totals,
+                        "hourly": hour_counts,
+                        "city_sla": [],
+                        "rfm_summary": [],
+                        "rfm_customers": fallback_cust,
+                        "at_risk_customers": at_risk_fb,
+                        "vip_customers": vip_fb,
+                        "loyal_customers": loyal_fb,
+                        "at_risk_count": len(at_risk_fb),
+                        "vip_count": len(vip_fb),
+                        "at_risk_spend": sum(float(c.get("total_spend", 0.0)) for c in at_risk_fb),
+                        "vip_spend": sum(float(c.get("total_spend", 0.0)) for c in vip_fb),
+                        "abc_summary": [],
+                        "cohort_matrix": [],
+                        "market_basket": [],
                     }
                     _ANALYTICS_CACHE[cache_key] = (now, analytics_result)
                     return analytics_result
@@ -622,68 +638,66 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
 def get_dashboard_stats() -> Dict[str, Any]:
     """Retrieve dashboard statistics from unified analytics."""
     analytics = get_unified_analytics(days=30)
-    return analytics.get('stats', {
-        'total_orders': 0,
-        'total_users': 0,
-        'total_products': 0,
-        'total_contacts': 0,
-        'total_revenue': 0.0,
-        'avg_order_value': 0.0
-    })
+    return analytics.get(
+        "stats",
+        {
+            "total_orders": 0,
+            "total_users": 0,
+            "total_products": 0,
+            "total_contacts": 0,
+            "total_revenue": 0.0,
+            "avg_order_value": 0.0,
+        },
+    )
 
 
 def get_sales_data(days: int = 30) -> Dict[str, Any]:
     """Retrieve sales data from unified analytics."""
     analytics = get_unified_analytics(days=days)
-    return analytics.get('sales', {
-        'labels': [],
-        'data': [],
-        'min_date': '',
-        'max_date': ''
-    })
+    return analytics.get("sales", {"labels": [], "data": [], "min_date": "", "max_date": ""})
 
 
 def get_customer_audiences(days: int = 30) -> List[Dict[str, Any]]:
     """Retrieve detailed customer audience profiles scored by RFM segmentation."""
     analytics = get_unified_analytics(days=days)
-    return analytics.get('rfm_customers', [])
+    return analytics.get("rfm_customers", [])
 
 
 def get_category_revenue() -> Dict[str, float]:
     """Retrieve total sales revenue broken down by product category in 0ms using in-memory product mapping."""
     try:
         all_products = get_all_products()
-        prod_cat_map = {p['name'].lower(): p.get('category', 'Grocery') for p in all_products}
+        prod_cat_map = {p["name"].lower(): p.get("category", "Grocery") for p in all_products}
 
         category_totals = {
-            'Grocery': 0.0,
-            'Vegetables': 0.0,
-            'Dairy & Breakfast': 0.0,
-            'Snacks': 0.0,
-            'Beverages': 0.0,
-            'Frozen Foods': 0.0,
-            'Household': 0.0,
-            'Home & Kitchen': 0.0,
-            'Personal Care': 0.0,
-            'Baby Care': 0.0
+            "Grocery": 0.0,
+            "Vegetables": 0.0,
+            "Dairy & Breakfast": 0.0,
+            "Snacks": 0.0,
+            "Beverages": 0.0,
+            "Frozen Foods": 0.0,
+            "Household": 0.0,
+            "Home & Kitchen": 0.0,
+            "Personal Care": 0.0,
+            "Baby Care": 0.0,
         }
 
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                cursor.execute('SELECT products_ordered FROM orders')
+                cursor.execute("SELECT products_ordered FROM orders")
                 rows = cursor.fetchall()
 
                 for row in rows:
                     try:
-                        raw_items = row['products_ordered']
+                        raw_items = row["products_ordered"]
                         items = json.loads(raw_items) if isinstance(raw_items, str) else raw_items
                         if not isinstance(items, list):
                             continue
                         for item in items:
-                            name = (item.get('name') or '').lower()
-                            price = float(item.get('price', 0))
-                            qty = int(item.get('quantity', 1))
-                            cat = prod_cat_map.get(name, 'Grocery')
+                            name = (item.get("name") or "").lower()
+                            price = float(item.get("price", 0))
+                            qty = int(item.get("quantity", 1))
+                            cat = prod_cat_map.get(name, "Grocery")
                             category_totals[cat] = round(category_totals.get(cat, 0.0) + (price * qty), 2)
                     except Exception:
                         continue
@@ -699,17 +713,17 @@ def get_hourly_order_distribution() -> Dict[str, int]:
     try:
         with get_db_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                cursor.execute('''
+                cursor.execute("""
                     SELECT TO_CHAR(order_date, 'HH24') as order_hour, COUNT(*) as count
                     FROM orders
                     GROUP BY order_hour
-                ''')
+                """)
                 rows = cursor.fetchall()
                 hour_counts = {f"{h:02d}:00": 0 for h in range(24)}
                 for r in rows:
-                    if r['order_hour'] is not None:
+                    if r["order_hour"] is not None:
                         h_str = f"{int(r['order_hour']):02d}:00"
-                        hour_counts[h_str] = int(r['count'])
+                        hour_counts[h_str] = int(r["count"])
                 return hour_counts
     except Exception as e:
         logger.error(f"Error retrieving hourly distribution: {e}")

@@ -6,6 +6,7 @@ Validates:
 3. Database constraint / abort triggers Redis compensation rollback.
 4. Active reconciliation re-aligns drifted Redis cache values to match PostgreSQL.
 """
+
 import json
 import pytest
 from unittest.mock import patch
@@ -21,7 +22,7 @@ from services.order_persistence_service import OrderPersistenceService
 @pytest.fixture
 def app_client():
     app = create_app()
-    app.config['TESTING'] = True
+    app.config["TESTING"] = True
     with app.test_client() as client:
         with app.app_context():
             yield client
@@ -37,8 +38,8 @@ def test_failure_between_cache_mutation_and_db_commit_rolls_back_cache(app_clien
         with conn.cursor() as cursor:
             cursor.execute("SELECT product_id, stock FROM products WHERE stock >= 10 LIMIT 1")
             prod = cursor.fetchone()
-            pid = prod['product_id'] if isinstance(prod, dict) else prod[0]
-            initial_stock = prod['stock'] if isinstance(prod, dict) else prod[1]
+            pid = prod["product_id"] if isinstance(prod, dict) else prod[0]
+            initial_stock = prod["stock"] if isinstance(prod, dict) else prod[1]
 
     # Pre-warm Redis cache with current database authoritative stock
     RedisService.set_stock(pid, initial_stock)
@@ -46,14 +47,17 @@ def test_failure_between_cache_mutation_and_db_commit_rolls_back_cache(app_clien
 
     # Attempt checkout with mock failure during OrderPersistenceService.persist_order
     cart = [{"product_id": pid, "quantity": 3}]
-    with patch("services.order_persistence_service.OrderPersistenceService.persist_order", side_effect=Exception("Database connection crash before commit")):
+    with patch(
+        "services.order_persistence_service.OrderPersistenceService.persist_order",
+        side_effect=Exception("Database connection crash before commit"),
+    ):
         success, msg, order_id = OrderService.create_order(
             user_id=1,
             full_name="Crash Tester",
             phone_number="9876543210",
             address="Test Lane",
             products=cart,
-            total_amount=100.0
+            total_amount=100.0,
         )
         assert success is False
         assert order_id is None
@@ -63,7 +67,7 @@ def test_failure_between_cache_mutation_and_db_commit_rolls_back_cache(app_clien
         with conn.cursor() as cursor:
             cursor.execute("SELECT stock FROM products WHERE product_id = %s", (pid,))
             db_row = cursor.fetchone()
-            db_stock = db_row['stock'] if isinstance(db_row, dict) else db_row[0]
+            db_stock = db_row["stock"] if isinstance(db_row, dict) else db_row[0]
             assert db_stock == initial_stock
 
     # Verify Redis cache was compensated and equals PostgreSQL source of truth
@@ -81,8 +85,8 @@ def test_insufficient_stock_in_db_causes_redis_compensation(app_client):
         with conn.cursor() as cursor:
             cursor.execute("SELECT product_id, stock FROM products WHERE stock >= 5 LIMIT 1")
             prod = cursor.fetchone()
-            pid = prod['product_id'] if isinstance(prod, dict) else prod[0]
-            actual_db_stock = prod['stock'] if isinstance(prod, dict) else prod[1]
+            pid = prod["product_id"] if isinstance(prod, dict) else prod[0]
+            actual_db_stock = prod["stock"] if isinstance(prod, dict) else prod[1]
 
     # Artificially set Redis higher than DB stock
     stale_high_redis_stock = actual_db_stock + 10
@@ -95,9 +99,7 @@ def test_insufficient_stock_in_db_causes_redis_compensation(app_client):
     with get_db_connection() as conn:
         with conn.cursor() as cursor:
             success, err, decrements = InventoryReservationService.reserve_inventory(
-                cursor=cursor,
-                conn=conn,
-                item_quantities=item_quantities
+                cursor=cursor, conn=conn, item_quantities=item_quantities
             )
             assert success is False
             assert "Insufficient stock" in err
@@ -115,9 +117,9 @@ def test_active_reconciliation_syncs_cache_to_authoritative_database(app_client)
         with conn.cursor() as cursor:
             cursor.execute("SELECT product_id, stock FROM products LIMIT 3")
             rows = cursor.fetchall()
-            pids = [r['product_id'] if isinstance(r, dict) else r[0] for r in rows]
+            pids = [r["product_id"] if isinstance(r, dict) else r[0] for r in rows]
             actual_stocks = {
-                (r['product_id'] if isinstance(r, dict) else r[0]): (r['stock'] if isinstance(r, dict) else r[1])
+                (r["product_id"] if isinstance(r, dict) else r[0]): (r["stock"] if isinstance(r, dict) else r[1])
                 for r in rows
             }
 
@@ -132,11 +134,11 @@ def test_active_reconciliation_syncs_cache_to_authoritative_database(app_client)
         with conn.cursor() as cursor:
             report = InventoryReservationService.reconcile_stock_with_database(cursor, product_ids=[target_pid])
 
-    assert report['checked'] == 1
-    assert report['synced'] == 1
-    assert report['discrepancies'][0]['product_id'] == target_pid
-    assert report['discrepancies'][0]['redis_stock'] == drifted_val
-    assert report['discrepancies'][0]['authoritative_db_stock'] == actual_stocks[target_pid]
+    assert report["checked"] == 1
+    assert report["synced"] == 1
+    assert report["discrepancies"][0]["product_id"] == target_pid
+    assert report["discrepancies"][0]["redis_stock"] == drifted_val
+    assert report["discrepancies"][0]["authoritative_db_stock"] == actual_stocks[target_pid]
 
     # Verify Redis is now re-synchronized with PostgreSQL source of truth
     assert RedisService.get_stock(target_pid) == actual_stocks[target_pid]
@@ -151,7 +153,7 @@ def test_order_persistence_single_insert_and_atomic_outbox(app_client):
         with conn.cursor() as cursor:
             cursor.execute("SELECT product_id, stock FROM products WHERE stock >= 10 LIMIT 1")
             prod = cursor.fetchone()
-            pid = prod['product_id'] if isinstance(prod, dict) else prod[0]
+            pid = prod["product_id"] if isinstance(prod, dict) else prod[0]
 
     cart = [{"product_id": pid, "quantity": 1}]
     executed_statements = []
@@ -164,6 +166,7 @@ def test_order_persistence_single_insert_and_atomic_outbox(app_client):
 
         class ExecuteSpy:
             """Proxy that tracks SQL statements while delegating to the real cursor."""
+
             def __init__(self, real_fn):
                 self._real = real_fn
 
@@ -174,14 +177,17 @@ def test_order_persistence_single_insert_and_atomic_outbox(app_client):
                 return self._real(sql)
 
         spy = ExecuteSpy(original_execute)
+
         # Use monkeypatch-style replacement via __class__ trick won't work on C types;
         # instead, create a lightweight wrapper object
         class CursorWrapper:
             def __init__(self, real_cursor, spy_fn):
                 self._cursor = real_cursor
                 self._spy = spy_fn
+
             def execute(self, sql, params=None):
                 return self._spy(sql, params)
+
             def __getattr__(self, name):
                 return getattr(self._cursor, name)
 
@@ -196,7 +202,7 @@ def test_order_persistence_single_insert_and_atomic_outbox(app_client):
             address="123 Deterministic St",
             products=cart,
             total_amount=50.0,
-            city="Bangalore"
+            city="Bangalore",
         )
         assert success is True
         assert order_id is not None
@@ -214,13 +220,12 @@ def test_order_persistence_single_insert_and_atomic_outbox(app_client):
         with conn.cursor(cursor_factory=RealDictCursor) as cursor:
             cursor.execute(
                 "SELECT id, aggregate_id, event_type, payload FROM outbox_events WHERE aggregate_id = %s",
-                (str(order_id),)
+                (str(order_id),),
             )
             event = cursor.fetchone()
             assert event is not None
-            assert event['event_type'] == 'ORDER_CREATED'
-            payload = json.loads(event['payload']) if isinstance(event['payload'], str) else event['payload']
-            assert payload['order_id'] == order_id
-            assert payload['user_id'] == 1
-            assert payload['city'] == 'Bangalore'
-
+            assert event["event_type"] == "ORDER_CREATED"
+            payload = json.loads(event["payload"]) if isinstance(event["payload"], str) else event["payload"]
+            assert payload["order_id"] == order_id
+            assert payload["user_id"] == 1
+            assert payload["city"] == "Bangalore"

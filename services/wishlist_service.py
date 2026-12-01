@@ -56,7 +56,9 @@ class WishlistService:
         try:
             with get_db_connection() as conn:
                 with conn.cursor() as cursor:
-                    cursor.execute("SELECT product_id FROM wishlist WHERE user_id = %s ORDER BY created_at DESC", (user_id,))
+                    cursor.execute(
+                        "SELECT product_id FROM wishlist WHERE user_id = %s ORDER BY created_at DESC", (user_id,)
+                    )
                     rows = cursor.fetchall()
                     ids = [r[0] for r in rows]
                     _WISHLIST_IDS_CACHE[user_id] = (now, ids)
@@ -67,35 +69,37 @@ class WishlistService:
                 return _WISHLIST_IDS_CACHE[user_id][1]
             return []
 
-
     @staticmethod
     def get_user_wishlist(user_id: int) -> List[Dict[str, Any]]:
         """Get full product details for all wishlisted items of a user."""
         try:
             with get_db_connection() as conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                    cursor.execute('''
+                    cursor.execute(
+                        """
                         SELECT p.product_id, p.name, p.price, p.category, p.subcategory, 
                                p.image_path, p.description, p.stock, w.created_at as saved_at
                         FROM wishlist w
                         JOIN products p ON w.product_id = p.product_id
                         WHERE w.user_id = %s
                         ORDER BY w.created_at DESC
-                    ''', (user_id,))
+                    """,
+                        (user_id,),
+                    )
                     rows = cursor.fetchall()
                     results = []
                     for r in rows:
                         item = dict(r)
-                        item['price'] = float(item['price']) if item.get('price') is not None else 0.0
-                        if 'saved_at' in item and item['saved_at']:
-                            val = item['saved_at']
+                        item["price"] = float(item["price"]) if item.get("price") is not None else 0.0
+                        if "saved_at" in item and item["saved_at"]:
+                            val = item["saved_at"]
                             if isinstance(val, str):
                                 try:
                                     val = datetime.fromisoformat(val)
                                 except Exception:
                                     pass
-                            if hasattr(val, 'strftime'):
-                                item['saved_at'] = val.strftime('%b %d, %Y')
+                            if hasattr(val, "strftime"):
+                                item["saved_at"] = val.strftime("%b %d, %Y")
                         results.append(item)
                     return results
         except DatabaseError as e:
@@ -115,22 +119,19 @@ class WishlistService:
                 with conn.cursor() as cursor:
                     # Check if already in wishlist
                     cursor.execute(
-                        "SELECT id FROM wishlist WHERE user_id = %s AND product_id = %s",
-                        (user_id, product_id)
+                        "SELECT id FROM wishlist WHERE user_id = %s AND product_id = %s", (user_id, product_id)
                     )
                     existing = cursor.fetchone()
 
                     if existing:
                         cursor.execute(
-                            "DELETE FROM wishlist WHERE user_id = %s AND product_id = %s",
-                            (user_id, product_id)
+                            "DELETE FROM wishlist WHERE user_id = %s AND product_id = %s", (user_id, product_id)
                         )
                         in_wishlist = False
                         message = "Removed from wishlist"
                     else:
                         cursor.execute(
-                            "INSERT INTO wishlist (user_id, product_id) VALUES (%s, %s)",
-                            (user_id, product_id)
+                            "INSERT INTO wishlist (user_id, product_id) VALUES (%s, %s)", (user_id, product_id)
                         )
                         in_wishlist = True
                         message = "Added to wishlist"
@@ -156,10 +157,7 @@ class WishlistService:
         try:
             with get_db_connection() as conn:
                 with conn.cursor() as cursor:
-                    cursor.execute(
-                        "DELETE FROM wishlist WHERE user_id = %s AND product_id = %s",
-                        (user_id, product_id)
-                    )
+                    cursor.execute("DELETE FROM wishlist WHERE user_id = %s AND product_id = %s", (user_id, product_id))
                     cursor.execute("SELECT COUNT(*) FROM wishlist WHERE user_id = %s", (user_id,))
                     count = cursor.fetchone()[0]
 
@@ -168,4 +166,3 @@ class WishlistService:
         except DatabaseError as e:
             logger.error(f"Error removing wishlist item for user #{user_id}, product #{product_id}: {e}")
             return False, "Failed to remove item", 0
-
