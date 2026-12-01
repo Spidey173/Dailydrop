@@ -17,9 +17,7 @@ load_dotenv()
 
 def sanitize_redis_url(raw_url: Optional[str]) -> str:
     """
-    Sanitize and extract clean Redis URL from connection string or CLI snippets.
-    Handles cases where user pastes Upstash CLI string like:
-    'redis-cli --tls -u redis://default:xxx@host:port' -> 'rediss://default:xxx@host:port'
+    Sanitize and extract a clean Redis URL from a connection string.
     """
     if not raw_url:
         return "redis://127.0.0.1:6379/0"
@@ -65,32 +63,19 @@ class Config:
 
     # Flask settings
     SECRET_KEY = os.getenv("SECRET_KEY", "")
-    # SECURE is True only when deployed on Vercel (or when explicitly enabled via env var), never on plain-http localhost
-    SESSION_COOKIE_SECURE = bool(
-        os.getenv("VERCEL") or os.getenv("SESSION_COOKIE_SECURE", "false").lower() in ("true", "1", "yes")
-    )
+    SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "false").lower() in ("true", "1", "yes")
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     PERMANENT_SESSION_LIFETIME = timedelta(days=7)
 
-    # Database settings (Neon PostgreSQL)
+    # Database settings (PostgreSQL)
     DATABASE_URL = os.getenv("DATABASE_URL", "")
     DB_MIN_CONN = int(os.getenv("DB_MIN_CONN", 3))
     DB_MAX_CONN = int(os.getenv("DB_MAX_CONN", 15))
     DB_TIMEOUT = 30
 
-    # Redis Cache & Distributed Lock Settings
-    _raw_redis_url = os.getenv("REDIS_URL", "").strip()
-    _is_serverless = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
-    if _is_serverless and (not _raw_redis_url or "127.0.0.1" in _raw_redis_url or "localhost" in _raw_redis_url):
-        REDIS_URL = ""
-        REDIS_ENABLED = False
-    else:
-        REDIS_URL = sanitize_redis_url(_raw_redis_url or "redis://127.0.0.1:6379/0")
-        REDIS_ENABLED = os.getenv("REDIS_ENABLED", "true").lower() in ("true", "1", "yes")
-        if _is_serverless and ("127.0.0.1" in REDIS_URL or "localhost" in REDIS_URL):
-            REDIS_ENABLED = False
-
+    # Redis Cache, Rate Limiting & Distributed Lock Settings (required locally)
+    REDIS_URL = sanitize_redis_url(os.getenv("REDIS_URL", "").strip() or "redis://127.0.0.1:6379/0")
     REDIS_SOCKET_TIMEOUT = float(os.getenv("REDIS_SOCKET_TIMEOUT", 0.5))
     CACHE_CATALOG_TTL = int(os.getenv("CACHE_CATALOG_TTL", 600))  # 10 minutes
     ANALYTICS_CACHE_TTL = int(os.getenv("ANALYTICS_CACHE_TTL", 120))  # 2 minutes
@@ -108,9 +93,7 @@ class Config:
     UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", "static/uploads")
     MAX_FILE_SIZE = 5 * 1024 * 1024  # 5MB
     ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
-    DISABLE_FILE_UPLOADS = (
-        os.getenv("DISABLE_FILE_UPLOADS", "false").lower() in ("true", "1", "yes") or os.getenv("VERCEL") == "1"
-    )
+    DISABLE_FILE_UPLOADS = os.getenv("DISABLE_FILE_UPLOADS", "false").lower() in ("true", "1", "yes")
 
     # Razorpay Payment Gateway (Loaded securely from environment variables)
     RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "")
@@ -140,6 +123,10 @@ class Config:
                 raise ValueError(
                     "CRITICAL CONFIGURATION ERROR: Production requires DATABASE_URL pointing to PostgreSQL."
                 )
+            if not cls.REDIS_URL or not cls.REDIS_URL.startswith(("redis://", "rediss://")):
+                raise ValueError(
+                    "CRITICAL CONFIGURATION ERROR: Production requires a valid REDIS_URL pointing to Redis."
+                )
         return True
 
 
@@ -157,10 +144,7 @@ class ProductionConfig(Config):
 
     DEBUG = False
     TESTING = False
-    # SECURE is True only on Vercel / HTTPS, never on plain-http localhost even with FLASK_ENV=production
-    SESSION_COOKIE_SECURE = bool(
-        os.getenv("VERCEL") or os.getenv("SESSION_COOKIE_SECURE", "false").lower() in ("true", "1", "yes")
-    )
+    SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "false").lower() in ("true", "1", "yes")
 
 
 class TestingConfig(Config):

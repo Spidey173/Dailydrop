@@ -1,7 +1,7 @@
 """
 DailyDrop SQL Analytics Runner & Report Generator
 Executes the full suite of analytical SQL queries against the live
-Neon PostgreSQL production database and outputs executive summaries and markdown reports.
+PostgreSQL production database and outputs executive summaries and markdown reports.
 """
 
 import os
@@ -23,11 +23,11 @@ SQL_DIR = os.path.join(ANALYTICS_DIR, "sql")
 
 def run_suite():
     print("=" * 80)
-    print("🚀 Running DailyDrop SQL Analytics Suite on Neon PostgreSQL")
+    print("🚀 Running DailyDrop SQL Analytics Suite on PostgreSQL")
     print("=" * 80)
 
-    # 1. Verify connection to Neon PostgreSQL
-    print("📥 Connecting to Neon PostgreSQL...")
+    # 1. Verify connection to PostgreSQL
+    print("📥 Connecting to PostgreSQL...")
     with get_db_connection() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("""
@@ -38,10 +38,10 @@ def run_suite():
                     (SELECT COUNT(*) FROM users) AS total_users;
             """)
             counts = cur.fetchone()
-            print(f"   • Orders in Neon       : {counts['total_orders']:,}")
-            print(f"   • Order Items in Neon  : {counts['total_order_items']:,}")
-            print(f"   • Products in Neon     : {counts['total_products']:,}")
-            print(f"   • Customers in Neon    : {counts['total_users']:,}")
+            print(f"   • Orders in PostgreSQL       : {counts['total_orders']:,}")
+            print(f"   • Order Items in PostgreSQL  : {counts['total_order_items']:,}")
+            print(f"   • Products in PostgreSQL     : {counts['total_products']:,}")
+            print(f"   • Customers in PostgreSQL    : {counts['total_users']:,}")
             print("-" * 80)
 
             # 2. Execute SQL query suite
@@ -102,13 +102,11 @@ def run_suite():
     report_path = os.path.join(ANALYTICS_DIR, "ANALYSIS_RESULTS.md")
     with open(report_path, "w", encoding="utf-8") as f:
         f.write("# 🛒 DailyDrop E-Commerce & Quick-Commerce Data Analytics Report\n\n")
-        f.write(
-            f"Generated on {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')} using **Neon PostgreSQL** cloud engine.\n\n"
-        )
+        f.write(f"Generated on {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')} using **PostgreSQL**.\n\n")
         f.write("".join(report_sections))
 
     print("\n" + "=" * 80)
-    print(f"✅ Full analytics suite completed on Neon PostgreSQL! Results saved to: {report_path}")
+    print(f"✅ Full analytics suite completed on PostgreSQL! Results saved to: {report_path}")
     print("=" * 80)
 
 

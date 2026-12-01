@@ -283,8 +283,8 @@ def process_and_persist_image(file_storage) -> str:
             data_url = f"data:{mime};base64,{b64_str}"
             compressed_bytes = file_bytes
 
-        # If on local disk and uploads permitted, also save a local backup copy
-        if not current_app.config.get("DISABLE_FILE_UPLOADS", False) and os.getenv("VERCEL") != "1":
+        # If uploads are permitted, also save a local backup copy
+        if not current_app.config.get("DISABLE_FILE_UPLOADS", False):
             try:
                 clean_base = secure_filename(os.path.splitext(raw_filename)[0]) or "uploaded_image"
                 timestamp = int(datetime.now().timestamp())

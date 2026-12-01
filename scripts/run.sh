@@ -50,8 +50,8 @@ show_help() {
     echo -e "  ${GREEN}dev${NC}            Run the Flask development server (Default)"
     echo -e "  ${GREEN}prod${NC}           Run using Gunicorn WSGI production server"
     echo -e "  ${GREEN}install${NC}        Setup virtualenv and install dependencies"
-    echo -e "  ${GREEN}init-db${NC}        Initialize Neon PostgreSQL database and seed initial catalog"
-    echo -e "  ${GREEN}reset-db${NC}       Reset Neon PostgreSQL database (delete & re-seed data)"
+    echo -e "  ${GREEN}init-db${NC}        Initialize PostgreSQL database and seed initial catalog"
+    echo -e "  ${GREEN}reset-db${NC}       Reset PostgreSQL database (delete & re-seed data)"
     echo -e "  ${GREEN}test${NC}           Run Pytest test suite"
     echo -e "  ${GREEN}help, -h${NC}       Show this help message"
     echo ""
@@ -165,9 +165,9 @@ init_db() {
 
 # Reset Database
 reset_db() {
-    log_warn "Resetting / Reinitializing database on Neon PostgreSQL..."
+    log_warn "Resetting / Reinitializing database on PostgreSQL..."
     init_db
-    log_success "Neon PostgreSQL database has been verified and seeded."
+    log_success "PostgreSQL database has been verified and seeded."
 }
 
 # Run tests

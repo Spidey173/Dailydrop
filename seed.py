@@ -3,7 +3,7 @@ Seed script for Daily Drop database.
 Populates initial administrative accounts, demo customer accounts, and catalog products.
 
 Usage:
-    DATABASE_URL=<neon-direct-url> python seed.py
+    DATABASE_URL=postgresql://dailydrop:dailydrop_dev_password@localhost:5432/dailydrop python seed.py
     python seed.py
     python -m seed
 """

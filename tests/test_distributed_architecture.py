@@ -37,7 +37,6 @@ def test_redis_service_unmocked_methods_have_no_name_error():
     from core.config import Config
     from services.redis_service import RedisService
 
-    orig_enabled = Config.REDIS_ENABLED
     orig_url = Config.REDIS_URL
     orig_client = RedisService._client
     orig_raw_client = RedisService._raw_client
@@ -50,7 +49,6 @@ def test_redis_service_unmocked_methods_have_no_name_error():
         RedisService._pool = None
         RedisService._raw_pool = None
         RedisService._last_failure_time = 0.0
-        Config.REDIS_ENABLED = True
         Config.REDIS_URL = "redis://127.0.0.1:9999/0"
 
         # Pointed at unreachable port; must return None or fail with connection error, NEVER NameError
@@ -66,7 +64,6 @@ def test_redis_service_unmocked_methods_have_no_name_error():
         RedisService._pool = orig_pool
         RedisService._raw_pool = orig_raw_pool
         RedisService._last_failure_time = orig_fail
-        Config.REDIS_ENABLED = orig_enabled
         Config.REDIS_URL = orig_url
 
 

@@ -23,7 +23,7 @@ function getAdminStats() {
                 const stats = getAdminStats();
             let csv = 'DailyDrop Executive Business Intelligence Dossier\n';
                 csv += 'Exported Timestamp,' + new Date().toISOString() + '\n';
-                csv += 'Database Source,PostgreSQL (Neon Serverless Cloud)\n\n';
+                csv += 'Database Source,PostgreSQL 16\n\n';
 
                 csv += '=== SECTION 1: EXECUTIVE KPI SUMMARY ===\n';
                 csv += 'Total Revenue (GMV),Fulfilled Deliveries,Registered Customers,Average Order Value (AOV),10-Min SLA On-Time\n';
@@ -89,7 +89,7 @@ function getAdminStats() {
             const payload = {
                     title: 'DailyDrop Executive Telemetry & BI Dataset',
                     exported_at: new Date().toISOString(),
-                    database: 'PostgreSQL Neon Serverless',
+                    database: 'PostgreSQL 16',
                     kpi_summary: {
                         total_revenue: stats.total_revenue || 0,
                         total_orders: stats.total_orders || 0,

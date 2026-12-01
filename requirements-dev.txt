@@ -1,4 +1,4 @@
-# Development and testing dependencies (not deployed to Vercel)
+# Development and testing dependencies
 testcontainers[postgres,redis]>=4.0.0
 psycopg2-binary>=2.9.9
 pytest>=7.4.0

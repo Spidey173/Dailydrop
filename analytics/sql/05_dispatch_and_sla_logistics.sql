@@ -2,7 +2,7 @@
 -- DailyDrop SQL Analytics Suite: 05. Quick-Commerce Dispatch & 10-Minute SLA Adherence
 -- Analyzes hourly order volume intensity, delivery duration distribution,
 -- and SLA breach rates across operational hours and metropolitan hubs.
--- Target Engine: Neon PostgreSQL
+-- Target Engine: PostgreSQL
 -- =============================================================================
 
 -- Part A: Hourly Rush Analysis (Staffing & Dark Store Capacity Planning)

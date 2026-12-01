@@ -1,15 +1,13 @@
 # DailyDrop 🛒 — Full-Stack Quick-Commerce Web Application
 
 [![CI Pipeline](https://github.com/Spidey173/Dailydrop/actions/workflows/ci.yml/badge.svg)](https://github.com/Spidey173/Dailydrop/actions)
-[![Tests](https://img.shields.io/badge/Pytest-110%20Passed-brightgreen?style=flat-square&logo=pytest)](tests/)
+[![Tests](https://img.shields.io/badge/Pytest-122%20Tests-brightgreen?style=flat-square&logo=pytest)](tests/)
 [![Backend](https://img.shields.io/badge/Python%203.11-Flask%203-blue?style=flat-square&logo=python)](app.py)
 [![Database](https://img.shields.io/badge/PostgreSQL-16-336791?style=flat-square&logo=postgresql&logoColor=white)](core/database.py)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat-square&logo=docker&logoColor=white)](docker-compose.yml)
 [![License](https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square)](LICENSE)
 
-**DailyDrop** is a full-stack quick-commerce web application built with Python, Flask, and PostgreSQL. It simulates a 10-minute grocery and daily-essentials delivery platform featuring a customer storefront, Razorpay checkout, inventory management, and an admin analytics dashboard.
-
-🔗 **[Live Storefront](https://dailydrop18.vercel.app/)** · 🛡️ **[Admin Portal](https://dailydrop18.vercel.app/admin_login)** · 📊 **[Analytics Dashboard](https://dailydrop16.vercel.app/)** · 🩺 **[Health Check](https://dailydrop18.vercel.app/healthz)** · 📦 **[GitHub Repository](https://github.com/Spidey173/Dailydrop)**
+**DailyDrop** is a full-stack quick-commerce web application built with Python, Flask, PostgreSQL 16, and Redis. It simulates a 10-minute grocery and daily-essentials delivery platform featuring a customer storefront, Razorpay checkout, inventory management, and an admin analytics dashboard. Runs locally via Docker Compose or a local Python environment.
 
 ---
 
@@ -28,10 +26,10 @@
 ## 🛠️ Tech Stack
 
 - **Backend:** Python 3.11+, Flask 3, Gunicorn
-- **Database & Cache:** PostgreSQL 16 (Neon / Docker), Redis (with in-memory fallback)
+- **Database & Cache:** PostgreSQL 16 (Docker), Redis (cache, rate limiting, distributed stock locks, and RQ queue)
 - **Frontend:** Jinja2 Templates, HTML5, CSS3, Vanilla JavaScript, Chart.js
 - **Payments & Background Jobs:** Razorpay API, RQ (Redis Queue)
-- **DevOps & Quality:** Docker, Docker Compose, Vercel, GitHub Actions, Pytest, Testcontainers, Ruff, Black
+- **DevOps & Quality:** Docker, Docker Compose, GitHub Actions, Pytest, Testcontainers, Ruff, Black
 
 ---
 
@@ -62,7 +60,7 @@ flowchart LR
 
 ---
 
-## 🚀 Setup & Running
+## 🚀 Run Locally
 
 ### Option 1: Docker Compose (Recommended — Windows, macOS & Linux)
 ```bash
@@ -71,8 +69,13 @@ cd Dailydrop
 cp .env.example .env      # Windows CMD: copy .env.example .env
 docker compose up --build
 ```
-- Storefront: `http://localhost:5000`
-- Health Check: `http://localhost:5000/healthz`
+**Local URLs & Ports:**
+- **Storefront:** `http://localhost:5000`
+- **Customer Login:** `http://localhost:5000/login`
+- **Admin Portal:** `http://localhost:5000/admin_login`
+- **Health Check:** `http://localhost:5000/healthz`
+- **PostgreSQL 16:** `localhost:5432` (`dailydrop` / `dailydrop_dev_password`)
+- **Redis:** `localhost:6379`
 
 ### Option 2: Local Python Setup (Windows, macOS & Linux)
 ```bash
@@ -102,7 +105,8 @@ See [`.env.example`](.env.example) for all supported keys:
 - `DATABASE_URL` — PostgreSQL connection string
 - `SECRET_KEY` — Flask session & CSRF secret
 - `FLASK_ENV` — `development`, `testing`, or `production`
-- `REDIS_URL` / `REDIS_ENABLED` — Optional Redis connection (falls back to in-memory if unavailable)
+- `REDIS_URL` — Redis connection string (required in development and production)
+- `SESSION_COOKIE_SECURE` — `false` by default for local HTTP
 - `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` — Optional Razorpay credentials
 
 ---
@@ -113,12 +117,12 @@ See [`.env.example`](.env.example) for all supported keys:
 # Install dev & test dependencies (includes pytest, testcontainers, ruff, black)
 pip install -r requirements-dev.txt
 
-# Run full Pytest suite (110 tests; requires Docker running on Windows/macOS/Linux)
-pytest -v
+# Run full Pytest suite (122 tests; requires Docker running for Testcontainers)
+pytest -q
 
 # Run Ruff linter & Black formatter (works on all OS; or `make lint` / `make format` on macOS/Linux)
 ruff check .
-black .
+black --check .
 ```
 
 ---
@@ -136,8 +140,7 @@ black .
 
 ```text
 Dailydrop/
-├── api/index.py          # Vercel serverless entry point
-├── app.py                # Flask application factory & WSGI entry point
+├── app.py                # Flask application factory & Gunicorn WSGI entry point
 ├── worker.py             # RQ background worker
 ├── core/                 # Config, database pool, extensions, utilities
 ├── blueprints/           # Route controllers (auth, products, cart, wishlist, admin, main)

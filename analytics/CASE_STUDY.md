@@ -3,7 +3,7 @@
 **Company:** DailyDrop (10-Minute Micro-Fulfillment & Grocery Delivery)  
 **Author:** Senior Data Analytics Lead  
 **Analysis Period:** November 2025 – October 2026 (12 Months, Full Fiscal Cycle)  
-**Primary Tech Stack:** Python 3, Neon PostgreSQL Cloud OLAP Engine, Advanced SQL (CTEs, Window Functions, Self-Joins), Pandas, Seaborn, Matplotlib, Plotly  
+**Primary Tech Stack:** Python 3, PostgreSQL 16 OLAP Engine, Advanced SQL (CTEs, Window Functions, Self-Joins), Pandas, Seaborn, Matplotlib, Plotly  
 
 ---
 

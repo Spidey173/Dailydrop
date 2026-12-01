@@ -1,7 +1,7 @@
 -- =============================================================================
 -- DailyDrop SQL Analytics Suite: 03. Customer Cohort Retention Analysis
 -- Tracks repeat purchasing behavior by acquisition cohort month across time.
--- Target Engine: Neon PostgreSQL
+-- Target Engine: PostgreSQL
 -- =============================================================================
 
 WITH customer_first_purchase AS (

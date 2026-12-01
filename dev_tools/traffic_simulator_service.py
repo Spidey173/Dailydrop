@@ -1,7 +1,7 @@
 """
 Autonomous Quick-Commerce Traffic & Order Simulator Service (Local Development Tool).
 Maintains realistic order volume, 10-minute SLA delivery metrics,
-and revenue velocity across Neon PostgreSQL for local demo and analytics evaluation.
+and revenue velocity across PostgreSQL for local demo and analytics evaluation.
 
 WARNING: Never run in production.
 """
@@ -348,7 +348,7 @@ class TrafficSimulatorService:
         """
         Lightweight check called during web requests in local dev.
         """
-        if os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"):
+        if os.getenv("FLASK_ENV") == "production":
             return
 
         now = time.time()
@@ -362,7 +362,7 @@ class TrafficSimulatorService:
         Starts the background autonomous quick-commerce traffic generator daemon thread.
         Never run in production.
         """
-        if os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME") or os.getenv("FLASK_ENV") == "production":
+        if os.getenv("FLASK_ENV") == "production":
             logger.info("Traffic simulator daemon is disabled in production environments.")
             return
 

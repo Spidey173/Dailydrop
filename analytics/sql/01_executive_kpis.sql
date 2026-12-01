@@ -1,7 +1,7 @@
 -- =============================================================================
 -- DailyDrop SQL Analytics Suite: 01. Executive KPIs & Revenue Growth
 -- Computes Monthly GMV, Active Customers, AOV, MoM Growth Rate, and Running Totals.
--- Target Engine: Neon PostgreSQL
+-- Target Engine: PostgreSQL
 -- =============================================================================
 
 WITH monthly_sales AS (

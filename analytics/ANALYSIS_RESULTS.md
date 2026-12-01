@@ -1,6 +1,6 @@
 # 🛒 DailyDrop E-Commerce & Quick-Commerce Data Analytics Report
 
-Generated on 2026-11-01 18:55:51 using **Neon PostgreSQL** cloud engine.
+Generated on 2026-11-01 18:55:51 using **PostgreSQL**.
 
 ### 📈 Executive Revenue & Monthly MoM Growth KPIs
 

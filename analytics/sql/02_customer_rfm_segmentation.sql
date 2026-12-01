@@ -2,7 +2,7 @@
 -- DailyDrop SQL Analytics Suite: 02. Customer RFM Segmentation
 -- Computes Recency, Frequency, and Monetary scores using NTILE(5) window functions
 -- and classifies customers into actionable lifecycle cohorts.
--- Target Engine: Neon PostgreSQL
+-- Target Engine: PostgreSQL
 -- =============================================================================
 
 WITH customer_aggregates AS (

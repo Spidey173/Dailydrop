@@ -177,23 +177,20 @@ def health_check():
         health_status["components"]["database"] = {"status": "disconnected", "error": "Database connection failed"}
 
     # 2. Check Redis Cache
-    if current_app.config.get("REDIS_ENABLED", False):
-        try:
-            t_redis = time.time()
-            is_ready = RedisService.is_available()
-            redis_latency_ms = round((time.time() - t_redis) * 1000, 2)
-            health_status["components"]["redis"] = {
-                "status": "connected" if is_ready else "degraded",
-                "latency_ms": redis_latency_ms,
-            }
-        except Exception:
-            health_status["components"]["redis"] = {"status": "error", "error": "Redis connection failed"}
-    else:
-        health_status["components"]["redis"] = {"status": "disabled", "note": "In-memory fallback active"}
+    try:
+        t_redis = time.time()
+        is_ready = RedisService.is_available()
+        redis_latency_ms = round((time.time() - t_redis) * 1000, 2)
+        health_status["components"]["redis"] = {
+            "status": "connected" if is_ready else "degraded",
+            "latency_ms": redis_latency_ms,
+        }
+    except Exception:
+        health_status["components"]["redis"] = {"status": "error", "error": "Redis connection failed"}
 
     # 3. Check Storage & Uploads
     if current_app.config.get("DISABLE_FILE_UPLOADS", False):
-        health_status["components"]["storage"] = {"status": "serverless_read_only", "uploads": "disabled_for_demo"}
+        health_status["components"]["storage"] = {"status": "disabled", "uploads": "disabled"}
     else:
         health_status["components"]["storage"] = {
             "status": "local_filesystem",

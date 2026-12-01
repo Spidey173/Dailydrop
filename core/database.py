@@ -1,10 +1,9 @@
 """
 Database module for connection pooling and transaction lifecycle.
-Provides connection pool management and transaction context managers for Neon PostgreSQL.
+Provides connection pool management and transaction context managers for PostgreSQL.
 Domain queries are modularized in the repositories/ package.
 """
 
-import os
 import logging
 from typing import Optional
 from contextlib import contextmanager
@@ -20,27 +19,24 @@ class DatabaseError(Exception):
     pass
 
 
-# Global connection pool for ultra-fast connection reuse with Neon
+# Global connection pool for connection reuse with PostgreSQL
 _db_pool: Optional[pool.ThreadedConnectionPool] = None
 
 
 def get_pool() -> pool.ThreadedConnectionPool:
     """
-    Get or initialize the threaded connection pool for Neon PostgreSQL.
-    Adapts pool size automatically for serverless environments (e.g. Vercel)
-    to minimize TCP/TLS handshakes and speed up cold starts.
+    Get or initialize the threaded connection pool for PostgreSQL.
     """
     global _db_pool
     if _db_pool is None or _db_pool.closed:
         try:
-            is_serverless = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
-            minconn = 1 if is_serverless else Config.DB_MIN_CONN
-            maxconn = 3 if is_serverless else Config.DB_MAX_CONN
+            minconn = Config.DB_MIN_CONN
+            maxconn = Config.DB_MAX_CONN
 
             _db_pool = pool.ThreadedConnectionPool(minconn=minconn, maxconn=maxconn, dsn=Config.DATABASE_URL)
-            logger.info(f"Initialized Neon PostgreSQL connection pool (minconn={minconn}, maxconn={maxconn}).")
+            logger.info(f"Initialized PostgreSQL connection pool (minconn={minconn}, maxconn={maxconn}).")
         except Exception as e:
-            logger.error(f"Failed to create Neon PostgreSQL connection pool: {e}")
+            logger.error(f"Failed to create PostgreSQL connection pool: {e}")
             raise DatabaseError(f"Database connection pool error: {e}") from e
     return _db_pool
 
@@ -60,7 +56,7 @@ def get_db_connection():
     conn = None
     try:
         conn = p.getconn()
-        # Verify connection is open; discard stale socket closed by Neon serverless compute sleep
+        # Verify connection is open; discard stale socket if closed
         if conn and conn.closed != 0:
             try:
                 p.putconn(conn, close=True)
@@ -119,8 +115,7 @@ def init_database() -> None:
         get_all_products()
         get_user_by_email("admin_dailydrop@gmail.com")
         get_user_by_email("demo_dailydrop@gmail.com")
-        if not os.getenv("VERCEL"):
-            get_unified_analytics(days=30)
+        get_unified_analytics(days=30)
     except Exception as e:
         logger.warning(f"Could not pre-warm runtime cache: {e}")
 
