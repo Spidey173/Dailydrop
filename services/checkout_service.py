@@ -10,8 +10,13 @@ from typing import Any, Dict, Optional, Tuple
 
 from core.config import Config
 from core.database import get_db_connection
-from psycopg2.extras import RealDictCursor
-from repositories.order_repository import delete_pending_order, get_pending_order, save_pending_order
+from repositories.order_repository import (
+    confirm_existing_webhook_order,
+    delete_pending_order,
+    get_order_by_payment_or_razorpay_id,
+    get_pending_order,
+    save_pending_order,
+)
 from services.currency_service import CurrencyService
 from services.idempotency_service import IdempotencyService
 from services.order_service import OrderService
@@ -275,39 +280,33 @@ class CheckoutService:
 
         # 4. Check if order was already recorded (idempotent retry from client or webhook)
         try:
-            with get_db_connection() as conn:
-                with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                    cursor.execute(
-                        "SELECT order_id, user_id FROM orders WHERE payment_id = %s OR payment_id = %s",
-                        (razorpay_payment_id, razorpay_order_id),
+            existing = get_order_by_payment_or_razorpay_id(razorpay_payment_id, razorpay_order_id)
+            if existing:
+                existing_uid = existing["user_id"] if isinstance(existing, dict) else existing[1]
+                if str(existing_uid) != str(user_id):
+                    if idempotency_key:
+                        IdempotencyService.release(idempotency_key)
+                    return (
+                        {
+                            "success": False,
+                            "error": "Forbidden",
+                            "message": "Unauthorized: Payment order does not belong to this user",
+                        },
+                        403,
                     )
-                    existing = cursor.fetchone()
-                    if existing:
-                        existing_uid = existing["user_id"] if isinstance(existing, dict) else existing[1]
-                        if str(existing_uid) != str(user_id):
-                            if idempotency_key:
-                                IdempotencyService.release(idempotency_key)
-                            return (
-                                {
-                                    "success": False,
-                                    "error": "Forbidden",
-                                    "message": "Unauthorized: Payment order does not belong to this user",
-                                },
-                                403,
-                            )
 
-                        ord_id = existing["order_id"] if isinstance(existing, dict) else existing[0]
-                        res_payload = {
-                            "success": True,
-                            "status": "success",
-                            "order_id": ord_id,
-                            "payment_id": razorpay_payment_id,
-                            "razorpay_order_id": razorpay_order_id,
-                            "message": "Payment already verified and order recorded.",
-                        }
-                        if idempotency_key:
-                            IdempotencyService.complete(idempotency_key, res_payload, status_code=200)
-                        return res_payload, 200
+                ord_id = existing["order_id"] if isinstance(existing, dict) else existing[0]
+                res_payload = {
+                    "success": True,
+                    "status": "success",
+                    "order_id": ord_id,
+                    "payment_id": razorpay_payment_id,
+                    "razorpay_order_id": razorpay_order_id,
+                    "message": "Payment already verified and order recorded.",
+                }
+                if idempotency_key:
+                    IdempotencyService.complete(idempotency_key, res_payload, status_code=200)
+                return res_payload, 200
         except Exception as db_err:
             logger.warning(f"Error checking existing order: {db_err}")
 
@@ -483,37 +482,16 @@ class CheckoutService:
 
             # 1. Idempotency Check: check if order already recorded
             try:
-                with get_db_connection() as conn:
-                    with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                        cursor.execute(
-                            "SELECT order_id, status FROM orders WHERE payment_id = %s OR payment_id = %s",
-                            (rzp_payment_id, rzp_order_id),
-                        )
-                        existing_order = cursor.fetchone()
-                        if existing_order:
-                            ord_id = (
-                                existing_order["order_id"] if isinstance(existing_order, dict) else existing_order[0]
-                            )
-                            # Safe transition: only mark Paid if not already past in lifecycle
-                            cursor.execute(
-                                "UPDATE orders SET status = 'Paid' WHERE order_id = %s AND status IN ('Processing', 'Created')",
-                                (ord_id,),
-                            )
-                            OutboxService.record_event(
-                                cursor=cursor,
-                                event_type="PAYMENT_CONFIRMED",
-                                aggregate_type="order",
-                                aggregate_id=ord_id,
-                                payload={"order_id": ord_id, "payment_id": rzp_payment_id, "event": event_type},
-                            )
-                            if rzp_order_id:
-                                delete_pending_order(rzp_order_id)
-                            logger.info(f"Webhook: Order #{ord_id} already exists. Idempotently acknowledged.")
-                            try:
-                                OutboxService.relay_events(limit=5)
-                            except Exception:
-                                pass
-                            return {"status": "already_processed", "order_id": ord_id}, 200
+                ord_id = confirm_existing_webhook_order(rzp_payment_id, rzp_order_id, event_type)
+                if ord_id is not None:
+                    if rzp_order_id:
+                        delete_pending_order(rzp_order_id)
+                    logger.info(f"Webhook: Order #{ord_id} already exists. Idempotently acknowledged.")
+                    try:
+                        OutboxService.relay_events(limit=5)
+                    except Exception:
+                        pass
+                    return {"status": "already_processed", "order_id": ord_id}, 200
             except Exception as q_err:
                 logger.error(f"Webhook error querying existing orders: {q_err}")
 
@@ -574,3 +552,68 @@ class CheckoutService:
             return {"status": "acknowledged", "event": event_type, "message": "Payment failure noted"}, 200
 
         return {"status": "acknowledged", "event": event_type}, 200
+
+    @staticmethod
+    def place_cod_order(
+        data: Dict[str, Any],
+        user_id: int,
+        idempotency_key: Optional[str] = None,
+    ) -> Tuple[Dict[str, Any], int]:
+        """
+        Process Cash on Delivery (COD) order placement with idempotency protection.
+        Moved verbatim from blueprints/cart.py::place_order.
+        """
+        if idempotency_key:
+            can_proceed, cached_resp, status_code = IdempotencyService.acquire(idempotency_key, user_id=user_id)
+            if not can_proceed:
+                return cached_resp, (status_code or 200)
+
+        if not data:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return {"success": False, "message": "No data received"}, 400
+
+        full_name = data.get("full_name", "")
+        phone_number = data.get("phone_number", "")
+        address = data.get("address", "")
+        products = data.get("products", [])
+
+        valid, err_msg, subtotal, fee, final_total = PaymentService.calculate_authoritative_total(products)
+        if not valid:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return {"success": False, "message": err_msg}, 400
+
+        city = data.get("city")
+
+        success, message, order_id = OrderService.create_order(
+            user_id=user_id,
+            full_name=full_name,
+            phone_number=phone_number,
+            address=address,
+            products=products,
+            total_amount=final_total,
+            payment_method=data.get("payment_method", "COD"),
+            status="Processing",
+            city=city,
+        )
+
+        if not success:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return {"success": False, "message": message}, 400
+
+        user_orders = OrderService.get_user_orders(user_id)
+        user_order_number = len(user_orders)
+
+        res_payload = {
+            "success": True,
+            "order_id": order_id,
+            "user_order_number": user_order_number,
+            "message": message,
+        }
+
+        if idempotency_key:
+            IdempotencyService.complete(idempotency_key, res_payload, status_code=200)
+
+        return res_payload, 200

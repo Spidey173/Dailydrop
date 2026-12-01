@@ -220,3 +220,58 @@ def delete_pending_order(razorpay_order_id: str) -> bool:
     except Exception as e:
         logger.error(f"Error deleting pending order {razorpay_order_id}: {e}")
         return False
+
+
+def get_order_by_payment_or_razorpay_id(
+    razorpay_payment_id: Optional[str],
+    razorpay_order_id: Optional[str],
+) -> Optional[Dict[str, Any]]:
+    """Retrieve an existing order by payment_id or razorpay_order_id."""
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute(
+                "SELECT order_id, user_id FROM orders WHERE payment_id = %s OR payment_id = %s",
+                (razorpay_payment_id, razorpay_order_id),
+            )
+            row = cursor.fetchone()
+            return dict(row) if row else None
+
+
+def confirm_existing_webhook_order(
+    razorpay_payment_id: Optional[str],
+    razorpay_order_id: Optional[str],
+    event_type: str,
+) -> Optional[int]:
+    """
+    Atomically check for an existing order matching payment_id or razorpay_order_id,
+    safely transition status to 'Paid' if still in ('Processing', 'Created'),
+    and record the PAYMENT_CONFIRMED outbox event in the same transaction.
+
+    Returns the existing order_id if found, or None.
+    """
+    from services.outbox_service import OutboxService
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute(
+                "SELECT order_id, status FROM orders WHERE payment_id = %s OR payment_id = %s",
+                (razorpay_payment_id, razorpay_order_id),
+            )
+            existing_order = cursor.fetchone()
+            if not existing_order:
+                return None
+
+            ord_id = existing_order["order_id"] if isinstance(existing_order, dict) else existing_order[0]
+            # Safe transition: only mark Paid if not already past in lifecycle
+            cursor.execute(
+                "UPDATE orders SET status = 'Paid' WHERE order_id = %s AND status IN ('Processing', 'Created')",
+                (ord_id,),
+            )
+            OutboxService.record_event(
+                cursor=cursor,
+                event_type="PAYMENT_CONFIRMED",
+                aggregate_type="order",
+                aggregate_id=ord_id,
+                payload={"order_id": ord_id, "payment_id": razorpay_payment_id, "event": event_type},
+            )
+            return ord_id

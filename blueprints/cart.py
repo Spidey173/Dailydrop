@@ -106,63 +106,14 @@ def api_razorpay_webhook() -> Tuple[Any, int]:
 @require_login
 def place_order() -> Tuple[Any, int]:
     """Process Cash on Delivery (COD) order placement with Idempotency protection."""
-    from services.payment_service import PaymentService
-    from services.idempotency_service import IdempotencyService
-
-    # 1. Idempotency Key check: prevents duplicate order placement
     idempotency_key = IdempotencyService.get_idempotency_key_from_request()
-    if idempotency_key:
-        can_proceed, cached_resp, status_code = IdempotencyService.acquire(
-            idempotency_key, user_id=session.get("user_id")
-        )
-        if not can_proceed:
-            return jsonify(cached_resp), (status_code or 200)
-
     data = request.get_json(silent=True) or {}
-    if not data:
-        if idempotency_key:
-            IdempotencyService.release(idempotency_key)
-        return jsonify({"success": False, "message": "No data received"}), 400
-
-    full_name = data.get("full_name", "")
-    phone_number = data.get("phone_number", "")
-    address = data.get("address", "")
-    products = data.get("products", [])
-
-    valid, err_msg, subtotal, fee, final_total = PaymentService.calculate_authoritative_total(products)
-    if not valid:
-        if idempotency_key:
-            IdempotencyService.release(idempotency_key)
-        return jsonify({"success": False, "message": err_msg}), 400
-
-    city = data.get("city")
-
-    success, message, order_id = OrderService.create_order(
+    payload, status_code = CheckoutService.place_cod_order(
+        data=data,
         user_id=session["user_id"],
-        full_name=full_name,
-        phone_number=phone_number,
-        address=address,
-        products=products,
-        total_amount=final_total,
-        payment_method=data.get("payment_method", "COD"),
-        status="Processing",
-        city=city,
+        idempotency_key=idempotency_key,
     )
-
-    if not success:
-        if idempotency_key:
-            IdempotencyService.release(idempotency_key)
-        return jsonify({"success": False, "message": message}), 400
-
-    user_orders = OrderService.get_user_orders(session["user_id"])
-    user_order_number = len(user_orders)
-
-    res_payload = {"success": True, "order_id": order_id, "user_order_number": user_order_number, "message": message}
-
-    if idempotency_key:
-        IdempotencyService.complete(idempotency_key, res_payload, status_code=200)
-
-    return jsonify(res_payload), 200
+    return jsonify(payload), status_code
 
 
 @cart_bp.route("/orders", endpoint="orders")
