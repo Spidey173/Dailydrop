@@ -9,8 +9,10 @@ import logging
 import os
 import json
 import mimetypes
+import re
+import uuid
 from typing import Tuple, Optional
-from flask import Flask, render_template, request, redirect, url_for, flash, session
+from flask import Flask, g, render_template, request, redirect, url_for, flash, session
 from flask_wtf.csrf import CSRFError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -32,6 +34,8 @@ from core.utils import configure_structured_logging
 configure_structured_logging()
 logger = logging.getLogger(__name__)
 
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
 
 def create_app(config_name: Optional[str] = None) -> Flask:
     """
@@ -45,6 +49,9 @@ def create_app(config_name: Optional[str] = None) -> Flask:
     env = config_name or os.getenv("FLASK_ENV", "development")
     config_cls = config_dict.get(env, config_dict["default"])
     app.config.from_object(config_cls)
+
+    # Use JSON logging in production; plain text in debug/development
+    configure_structured_logging(json_format=not app.debug)
 
     # Dynamic secure session cookie: secure only over https or when VERCEL is set, never over plain http
     class DynamicSessionInterface(app.session_interface.__class__):
@@ -147,6 +154,22 @@ def create_app(config_name: Optional[str] = None) -> Flask:
             }, 429
         flash("Too many attempts. Please wait a few seconds and try again.", "error")
         return redirect(request.referrer or url_for("auth.login"))
+
+    @app.before_request
+    def assign_request_id():
+        """Read a validated X-Request-ID from incoming headers or generate a UUID4."""
+        incoming = (request.headers.get("X-Request-ID") or "").strip()
+        if incoming and _REQUEST_ID_RE.match(incoming):
+            g.request_id = incoming
+        else:
+            g.request_id = str(uuid.uuid4())
+
+    @app.after_request
+    def attach_request_id_header(response):
+        """Echo the active request_id back in the X-Request-ID response header."""
+        req_id = getattr(g, "request_id", None) or str(uuid.uuid4())
+        response.headers["X-Request-ID"] = req_id
+        return response
 
     @app.after_request
     def set_security_headers_and_auth_cookie(response):

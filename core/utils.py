@@ -161,6 +161,22 @@ def validate_contact_data(name: str, email: str, subject: str, message: str) -> 
     return True, None
 
 
+class RequestIdFilter(logging.Filter):
+    """Inject request_id from flask.g into every LogRecord, falling back to '-' outside a request context."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        req_id = "-"
+        try:
+            from flask import g, has_request_context
+
+            if has_request_context():
+                req_id = getattr(g, "request_id", "-") or "-"
+        except Exception:
+            req_id = "-"
+        record.request_id = req_id
+        return True
+
+
 class SanitizingLogFormatter(logging.Formatter):
     """
     Structured log formatter that sanitizes credentials, tokens, secrets,
@@ -184,25 +200,87 @@ class SanitizingLogFormatter(logging.Formatter):
         (re.compile(r"\b(?:\d[ -]*?){13,16}\b"), "[REDACTED_CARD]"),
     ]
 
-    def format(self, record: logging.LogRecord) -> str:
-        original = super().format(record)
-        sanitized = original
-        for pattern, replacement in self.SENSITIVE_PATTERNS:
+    @classmethod
+    def sanitize_text(cls, text: str) -> str:
+        """Apply all sensitive-data redaction patterns to a log string."""
+        sanitized = text
+        for pattern, replacement in cls.SENSITIVE_PATTERNS:
             sanitized = pattern.sub(replacement, sanitized)
         return sanitized
 
+    def format(self, record: logging.LogRecord) -> str:
+        if not hasattr(record, "request_id"):
+            record.request_id = "-"
+        original = super().format(record)
+        return self.sanitize_text(original)
 
-def configure_structured_logging(level=logging.INFO) -> None:
+
+class JsonLogFormatter(SanitizingLogFormatter):
+    """
+    Stdlib JSON log formatter emitting ISO 8601 UTC timestamp, level, logger,
+    sanitized message, and request_id on every log line.
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        import json
+        from datetime import datetime, timezone
+
+        req_id = getattr(record, "request_id", None)
+        if not req_id:
+            try:
+                from flask import g, has_request_context
+
+                req_id = getattr(g, "request_id", "-") if has_request_context() else "-"
+            except Exception:
+                req_id = "-"
+
+        timestamp = datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+        message = self.sanitize_text(record.getMessage())
+
+        payload = {
+            "timestamp": timestamp,
+            "level": record.levelname,
+            "logger": record.name,
+            "message": message,
+            "request_id": req_id,
+        }
+        if record.exc_info:
+            payload["exception"] = self.sanitize_text(self.formatException(record.exc_info))
+        return json.dumps(payload, default=str)
+
+
+def configure_structured_logging(level=logging.INFO, json_format: Optional[bool] = None) -> None:
     """
     Configure application-wide structured and sanitized logging.
+    Uses JSON formatting in production and plain text in debug/development mode.
     """
+    import os
+
+    if json_format is None:
+        json_format = os.getenv("FLASK_ENV", "development").lower() == "production"
+
     root_logger = logging.getLogger()
     root_logger.setLevel(level)
 
-    handler = logging.StreamHandler()
-    formatter = SanitizingLogFormatter("%(asctime)s - [%(process)d] - %(name)s - %(levelname)s - %(message)s")
-    handler.setFormatter(formatter)
+    if json_format:
+        formatter: logging.Formatter = JsonLogFormatter()
+    else:
+        formatter = SanitizingLogFormatter(
+            "%(asctime)s - [%(process)d] - [%(request_id)s] - %(name)s - %(levelname)s - %(message)s"
+        )
 
-    # Avoid duplicate handlers
-    if not any(isinstance(h.formatter, SanitizingLogFormatter) for h in root_logger.handlers if h.formatter):
+    req_filter = RequestIdFilter()
+
+    existing_handler = next(
+        (h for h in root_logger.handlers if isinstance(h.formatter, SanitizingLogFormatter)),
+        None,
+    )
+    if existing_handler is not None:
+        existing_handler.setFormatter(formatter)
+        if not any(isinstance(f, RequestIdFilter) for f in existing_handler.filters):
+            existing_handler.addFilter(req_filter)
+    else:
+        handler = logging.StreamHandler()
+        handler.setFormatter(formatter)
+        handler.addFilter(req_filter)
         root_logger.handlers = [handler]

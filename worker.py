@@ -17,9 +17,10 @@ Or in burst mode (processes remaining queue and exits):
 import sys
 import os
 import logging
+from core.utils import configure_structured_logging
 from services.redis_service import RedisService
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - [%(process)d] - %(name)s - %(levelname)s - %(message)s")
+configure_structured_logging()
 logger = logging.getLogger("dailydrop.worker")
 
 
