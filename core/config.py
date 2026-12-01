@@ -98,7 +98,7 @@ class Config:
     # Razorpay Payment Gateway (Loaded securely from environment variables)
     RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "")
     RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "")
-    RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", os.getenv("RAZORPAY_KEY_SECRET", ""))
+    RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
     DEMO_PAYMENTS = os.getenv("DEMO_PAYMENTS", "false").lower() in ("true", "1", "yes")
 
     @classmethod
@@ -126,6 +126,18 @@ class Config:
             if not cls.REDIS_URL or not cls.REDIS_URL.startswith(("redis://", "rediss://")):
                 raise ValueError(
                     "CRITICAL CONFIGURATION ERROR: Production requires a valid REDIS_URL pointing to Redis."
+                )
+            webhook_secret = (cls.RAZORPAY_WEBHOOK_SECRET or "").strip()
+            key_secret = (cls.RAZORPAY_KEY_SECRET or "").strip()
+            if not webhook_secret:
+                raise ValueError(
+                    "CRITICAL SECURITY CONFIGURATION ERROR: Production requires RAZORPAY_WEBHOOK_SECRET "
+                    "to be set explicitly (distinct from RAZORPAY_KEY_SECRET)."
+                )
+            if key_secret and webhook_secret == key_secret:
+                raise ValueError(
+                    "CRITICAL SECURITY CONFIGURATION ERROR: RAZORPAY_WEBHOOK_SECRET must be distinct "
+                    "from RAZORPAY_KEY_SECRET."
                 )
         return True
 

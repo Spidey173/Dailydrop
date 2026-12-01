@@ -57,10 +57,15 @@ def test_insecure_secret_key_rejection_in_production():
     """Verify that insecure or placeholder keys fail fast in production."""
     orig_key = ProductionConfig.SECRET_KEY
     orig_db = ProductionConfig.DATABASE_URL
+    orig_webhook = ProductionConfig.RAZORPAY_WEBHOOK_SECRET
+    orig_rzp_secret = ProductionConfig.RAZORPAY_KEY_SECRET
     try:
+        ProductionConfig.DATABASE_URL = "postgresql://localhost/dummy"
+        ProductionConfig.RAZORPAY_KEY_SECRET = "rzp_key_secret_test_123"
+        ProductionConfig.RAZORPAY_WEBHOOK_SECRET = "rzp_webhook_secret_distinct_456"
+
         # Test placeholder key rejection
         ProductionConfig.SECRET_KEY = "change-this-to-a-secure-random-secret-key"
-        ProductionConfig.DATABASE_URL = "postgresql://localhost/dummy"
         with pytest.raises(ValueError, match="CRITICAL SECURITY CONFIGURATION ERROR"):
             ProductionConfig.validate_config("production")
 
@@ -76,6 +81,39 @@ def test_insecure_secret_key_rejection_in_production():
     finally:
         ProductionConfig.SECRET_KEY = orig_key
         ProductionConfig.DATABASE_URL = orig_db
+        ProductionConfig.RAZORPAY_WEBHOOK_SECRET = orig_webhook
+        ProductionConfig.RAZORPAY_KEY_SECRET = orig_rzp_secret
+
+
+def test_razorpay_webhook_secret_must_be_present_and_distinct_in_production():
+    """Verify production config fails fast if RAZORPAY_WEBHOOK_SECRET is missing or equals RAZORPAY_KEY_SECRET."""
+    orig_key = ProductionConfig.SECRET_KEY
+    orig_db = ProductionConfig.DATABASE_URL
+    orig_rzp_secret = ProductionConfig.RAZORPAY_KEY_SECRET
+    orig_webhook = ProductionConfig.RAZORPAY_WEBHOOK_SECRET
+    try:
+        ProductionConfig.SECRET_KEY = "a" * 64
+        ProductionConfig.DATABASE_URL = "postgresql://localhost/dummy"
+        ProductionConfig.RAZORPAY_KEY_SECRET = "rzp_live_key_secret_123456"
+
+        # 1. Missing webhook secret must fail fast
+        ProductionConfig.RAZORPAY_WEBHOOK_SECRET = ""
+        with pytest.raises(ValueError, match="RAZORPAY_WEBHOOK_SECRET"):
+            ProductionConfig.validate_config("production")
+
+        # 2. Identical webhook secret and key secret must fail fast
+        ProductionConfig.RAZORPAY_WEBHOOK_SECRET = "rzp_live_key_secret_123456"
+        with pytest.raises(ValueError, match="distinct"):
+            ProductionConfig.validate_config("production")
+
+        # 3. Distinct webhook secret passes validation
+        ProductionConfig.RAZORPAY_WEBHOOK_SECRET = "whsec_distinct_secret_789012"
+        assert ProductionConfig.validate_config("production") is True
+    finally:
+        ProductionConfig.SECRET_KEY = orig_key
+        ProductionConfig.DATABASE_URL = orig_db
+        ProductionConfig.RAZORPAY_KEY_SECRET = orig_rzp_secret
+        ProductionConfig.RAZORPAY_WEBHOOK_SECRET = orig_webhook
 
 
 # =========================================================================

@@ -53,6 +53,7 @@ services:
       DATABASE_URL: postgresql://dailydrop:dailydrop_dev_password@postgres:5432/dailydrop
       REDIS_URL: redis://redis:6379/0
       SECRET_KEY: ${SECRET_KEY:-dev_secret_key_daily_drop_secure_hash_32chars}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-dev_local_razorpay_webhook_secret_32chars}
       SESSION_COOKIE_SECURE: "false"
       DISABLE_FILE_UPLOADS: "false"
       PORT: 5000

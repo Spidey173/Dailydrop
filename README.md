@@ -107,7 +107,8 @@ See [`.env.example`](.env.example) for all supported keys:
 - `FLASK_ENV` — `development`, `testing`, or `production`
 - `REDIS_URL` — Redis connection string (required in development and production)
 - `SESSION_COOKIE_SECURE` — `false` by default for local HTTP
-- `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` — Optional Razorpay credentials
+- `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` — Optional Razorpay API credentials
+- `RAZORPAY_WEBHOOK_SECRET` — Required in production; must be distinct from `RAZORPAY_KEY_SECRET` (no fallback)
 
 ---
 
