@@ -140,18 +140,30 @@ Dailydrop/
 ├── app.py                # Flask application factory & WSGI entry point
 ├── worker.py             # RQ background worker
 ├── core/                 # Config, database pool, extensions, utilities
-├── blueprints/           # Route controllers (auth, products, cart, admin, main)
-├── services/             # Business logic (orders, payments, inventory, Redis)
+├── blueprints/           # Route controllers (auth, products, cart, wishlist, admin, main)
+├── services/             # Business logic (checkout, orders, payments, inventory, outbox, Redis)
 ├── repositories/         # PostgreSQL data access & analytics queries
 ├── migrations/           # Versioned SQL schema migrations
 ├── seeds/                # Canonical 241-item catalog & seed script
 ├── scripts/              # Helper scripts (run.sh, run_tests.sh)
 ├── analytics/            # Offline BI scripts, SQL queries, CSVs, notebook
 ├── static/ & templates/  # Frontend assets & Jinja2 HTML templates
-├── tests/                # 110 automated Pytest tests
-├── Makefile              # Common run, test, lint, and format commands
-└── pyproject.toml        # Project metadata, Ruff, and Black configuration
+├── tests/                # 122 automated Pytest tests
+├── Makefile              # Common run, test, lint, format, and audit commands
+└── pyproject.toml        # Project metadata, Ruff, Black, and coverage configuration
 ```
+
+---
+
+## 🛡️ Hardening & Engineering Notes
+
+- **Transactional Outbox (`services/outbox_service.py`):** Order and payment events are written to `outbox_events` in the same PostgreSQL transaction as the domain write. Workers claim pending rows with `FOR UPDATE SKIP LOCKED`, transition them to `IN_PROGRESS`, and reclaim stale claims older than 10 minutes. Post-payment fulfillment failures atomically record `REFUND_REQUIRED` outbox events.
+- **Deadlock-Free Inventory Reservation (`services/inventory_reservation_service.py`):** Multi-item checkouts sort product IDs deterministically before locking to prevent deadlocks, run a Redis Lua script for sub-millisecond fast-reject, and enforce PostgreSQL as the source of truth via atomic `UPDATE products SET stock = stock - %s WHERE product_id = %s AND stock >= %s` guards with compensating Redis rollbacks and active stock reconciliation.
+- **Idempotent Payments & Webhook Disconnect Recovery (`services/checkout_service.py`, `services/payment_service.py`, `services/idempotency_service.py`):** Checkout totals are recalculated server-side with `Decimal` arithmetic; Razorpay checkout and webhook signatures are verified with constant-time HMAC-SHA256 (`hmac.compare_digest`) without logging signature values. Pending orders are staged in `pending_orders` so server webhooks idempotently recover orders if a browser disconnects after payment.
+- **Security Headers & Auth Hardening (`app.py`, `blueprints/auth.py`, `core/utils.py`):** Responses set `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Strict-Transport-Security` outside debug/testing. `/login` and `/admin_login` are rate-limited to `10 per minute` (`/signup` to `5 per minute`), and registration requires 8+ character passwords containing at least one letter and one digit.
+- **Request-ID & Structured JSON Logging (`app.py`, `core/utils.py`, `worker.py`):** Incoming `X-Request-ID` headers matching `^[A-Za-z0-9._-]{1,64}$` are echoed back; otherwise a UUID4 is generated and stored on `flask.g`. Production logs emit single-line stdlib JSON (`timestamp`, `level`, `logger`, `message`, `request_id`) with regex redaction for secrets, signatures, and card numbers, and safely fall back to `request_id: "-"` in background workers without a request context.
+- **Shared Redis Analytics Cache (`services/order_service.py`, `core/config.py`):** Admin analytics and customer audiences use namespaced Redis keys (`analytics:*`) with a configurable `ANALYTICS_CACHE_TTL` (default 120s), explicit JSON encoding/decoding for `Decimal`, `datetime`, `date`, and `tuple` values, cache invalidation on order writes, and warning-logged fallback when Redis is unavailable or returns corrupt data.
+- **CI, Testcontainers & Security Gates (`.github/workflows/ci.yml`, `Makefile`):** GitHub Actions runs on Python 3.11 and 3.12 with `ruff check .`, `black --check .`, `pip-audit -r requirements.txt`, and `pytest` against ephemeral PostgreSQL 16 and Redis 7 containers via Testcontainers with an enforced `--cov-fail-under=67` coverage gate.
 
 ---
 
