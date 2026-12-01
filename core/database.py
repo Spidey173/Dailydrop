@@ -91,8 +91,8 @@ _IS_DB_INITIALIZED = False
 
 def init_database() -> None:
     """
-    Validate database connection pool health and warm runtime caches.
-    Schema migrations are managed strictly through migrations.runner.
+    Validate database connection pool health.
+    Schema migrations are managed through migrations.runner and demo data through seed.py.
     """
     global _IS_DB_INITIALIZED
     if _IS_DB_INITIALIZED:
@@ -106,18 +106,5 @@ def init_database() -> None:
         logger.error(f"Database connection pool check failed: {e}")
         raise DatabaseError(f"Database connection pool check failed: {e}") from e
 
-    # Pre-warm runtime product and user cache
-    try:
-        from repositories.product_repository import get_all_products
-        from repositories.user_repository import get_user_by_email
-        from repositories.analytics_repository import get_unified_analytics
-
-        get_all_products()
-        get_user_by_email("admin_dailydrop@gmail.com")
-        get_user_by_email("demo_dailydrop@gmail.com")
-        get_unified_analytics(days=30)
-    except Exception as e:
-        logger.warning(f"Could not pre-warm runtime cache: {e}")
-
     _IS_DB_INITIALIZED = True
-    logger.info("Database connection and runtime cache verified.")
+    logger.info("Database connection pool verified.")
