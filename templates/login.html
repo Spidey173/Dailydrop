@@ -13,7 +13,7 @@
   <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.ico') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <script>
+    <script nonce="{{ csp_nonce }}">
         window.CSRF_TOKEN = "{{ csrf_token() }}";
         if (typeof window !== 'undefined' && window.fetch) {
             const _origFetch = window.fetch;
@@ -41,7 +41,7 @@
     <!-- Centralized Stylesheet -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
     
-    <style>
+    <style nonce="{{ csp_nonce }}">
         body {
             background-color: var(--bg-base);
             min-height: 100vh;
@@ -586,7 +586,7 @@
     </div>
 
     <!-- Client-side real-time validation logic -->
-    <script>
+    <script nonce="{{ csp_nonce }}">
         document.addEventListener('DOMContentLoaded', function() {
             const emailInput = document.getElementById('email');
             const passwordInput = document.getElementById('password');
@@ -746,5 +746,6 @@
             }
         });
     </script>
+  <script src="/static/js/csp-handlers.js" defer></script>
 </body>
 </html>

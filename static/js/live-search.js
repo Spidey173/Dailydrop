@@ -208,7 +208,7 @@
       const cleanName = escapeHtml(prodTitle);
 
       itemEl.innerHTML = `
-        <img src="${imageSrc}" alt="${cleanName}" class="suggestion-thumb" onerror="this.src='/static/product-placeholder.svg'" />
+        <img src="${imageSrc}" alt="${cleanName}" class="suggestion-thumb" data-fallback-src="/static/product-placeholder.svg" />
         <div class="suggestion-info">
           <div class="suggestion-title">${highlightedName}</div>
           <div class="suggestion-meta">

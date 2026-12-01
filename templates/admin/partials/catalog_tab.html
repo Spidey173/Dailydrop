@@ -8,9 +8,9 @@
                         <div class="input-group">
                             <i class="fa-solid fa-magnifying-glass"></i>
                             <input type="text" id="searchInput" class="input-control"
-                                placeholder="Search catalog by name or ID..." onkeyup="filterProducts()">
+                                placeholder="Search catalog by name or ID..." data-keyup-action="filter-products">
                         </div>
-                        <select id="categoryFilter" class="select-control" onchange="filterProducts()">
+                        <select id="categoryFilter" class="select-control" data-change-action="filter-products">
                             <option value="">All Categories ({{ products|length }})</option>
                             <option value="Fruits & Vegetables">Fruits & Vegetables</option>
                             <option value="Dairy & Breakfast">Dairy & Breakfast</option>
@@ -23,7 +23,7 @@
                             <option value="Baby Care">Baby Care</option>
                             <option value="Home & Kitchen">Home & Kitchen</option>
                         </select>
-                        <button class="btn btn-outline" id="lowStockBtn" onclick="toggleLowStockFilter(this)"
+                        <button class="btn btn-outline" id="lowStockBtn" data-action="toggle-low-stock"
                             style="border-color: rgba(245, 158, 11, 0.35); color: var(--warning);">
                             <i class="fa-solid fa-triangle-exclamation"></i> Low Stock (≤ 10)
                         </button>
@@ -61,7 +61,7 @@
                                 <td>
                                     <div style="display: flex; align-items: center; gap: 12px;">
                                         <img src="{{ p.image_path }}" alt="{{ p.name }}" class="product-thumb"
-                                            onerror="this.onerror=null; this.src='/static/product-placeholder.svg'">
+                                            data-fallback-src="/static/product-placeholder.svg">
                                         <div>
                                             <strong style="display: block; font-size: 0.94rem; color: #FFFFFF;">{{ p.name }}</strong>
                                             <span style="font-size: 0.76rem; color: var(--text-muted);">
@@ -75,7 +75,7 @@
                                 </td>
                                 <td>
                                     <div class="price-wrapper"
-                                        onclick="enablePriceEdit(this, {{ p.product_id }}, {{ p.price }})">
+                                        data-action="enable-price-edit" data-product-id="{{ p.product_id }}" data-price="{{ p.price }}">
                                         <span class="price-value">₹{{ "%.2f"|format(p.price|float) }}</span>
                                         <i class="fa-solid fa-pen price-edit-icon"></i>
                                     </div>
@@ -92,15 +92,15 @@
                                             {% endif %}
                                         </span>
                                         <input type="range" class="admin-stock-slider" min="0" max="100" value="{{ p.stock|default(50) }}"
-                                               oninput="onStockSliderChange({{ p.product_id }}, this.value)"
+                                               data-input-action="stock-slider-change" data-product-id="{{ p.product_id }}"
                                                id="stock-slider-{{ p.product_id }}" title="Drag to adjust stock live">
                                     </div>
                                 </td>
                                 <td style="text-align: right; white-space: nowrap;">
-                                    <button class="btn btn-outline btn-sm me-2" style="border-color: rgba(255, 107, 74, 0.4); color: #FF9E7D;" onclick="openEditModalFromRow({{ p.product_id }})">
+                                    <button class="btn btn-outline btn-sm me-2" style="border-color: rgba(255, 107, 74, 0.4); color: #FF9E7D;" data-action="open-edit-modal" data-product-id="{{ p.product_id }}">
                                         <i class="fa-solid fa-pen-to-square"></i> Edit
                                     </button>
-                                    <button class="btn btn-danger btn-sm" onclick="deleteProduct({{ p.product_id }}, this)">
+                                    <button class="btn btn-danger btn-sm" data-action="delete-product" data-product-id="{{ p.product_id }}">
                                         <i class="fa-solid fa-trash-can"></i>
                                     </button>
                                 </td>
@@ -122,13 +122,13 @@
                         Showing <span id="visibleRange">1 - 25</span> of <span id="totalProductsCount">{{ products|length }}</span> catalog items
                     </div>
                     <div style="display: flex; gap: 8px;">
-                        <button class="page-btn" id="prevPageBtn" onclick="changePage(-1)">
+                        <button class="page-btn" id="prevPageBtn" data-action="change-page" data-delta="-1">
                             <i class="fa-solid fa-chevron-left"></i> Prev
                         </button>
                         <span id="pageIndicator" style="display: inline-flex; align-items: center; padding: 0 10px; font-size: 0.82rem; font-weight: 700; color: var(--accent-peach);">
                             Page 1
                         </span>
-                        <button class="page-btn" id="nextPageBtn" onclick="changePage(1)">
+                        <button class="page-btn" id="nextPageBtn" data-action="change-page" data-delta="1">
                             Next <i class="fa-solid fa-chevron-right"></i>
                         </button>
                     </div>

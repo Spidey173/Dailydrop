@@ -205,7 +205,7 @@ function animateFlyToCart(imgUrl, originEvtOrEl) {
     // Create flying thumbnail clone
     const flyEl = document.createElement('div');
     flyEl.className = 'flying-cart-item';
-    flyEl.innerHTML = `<img src="${imgUrl}" alt="Fly product" onerror="this.src='/static/product-placeholder.svg'" />`;
+    flyEl.innerHTML = `<img src="${imgUrl}" alt="Fly product" data-fallback-src="/static/product-placeholder.svg" />`;
     
     flyEl.style.left = `${startX - 25}px`;
     flyEl.style.top = `${startY - 25}px`;
@@ -411,28 +411,28 @@ function parseAddToCart(onclickStr) {
     return null;
 }
 
+function _escapeAttr(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 function updateProductButtons() {
     const cart = JSON.parse(localStorage.getItem('cart')) || [];
-    
-    // Find all raw elements with onclick starting with or containing addToCart that aren't wrapped yet
-    const addButtons = document.querySelectorAll('.add-to-cart-btn, [onclick^="addToCart"]');
-    
+
+    const addButtons = document.querySelectorAll('[data-action="add-to-cart"]');
+
     addButtons.forEach(btn => {
         if (btn.closest('.qty-adjuster-container')) {
             return;
         }
-        
-        const onclickStr = btn.getAttribute('onclick');
-        if (!onclickStr) return;
-        
-        const parsed = parseAddToCart(onclickStr);
-        if (!parsed) return;
-        
-        const { name, price, img } = parsed;
+
+        const name = btn.getAttribute('data-title') || '';
+        const price = parseFloat(btn.getAttribute('data-price') || '0');
+        const img = btn.getAttribute('data-img') || '/static/product-placeholder.svg';
+        if (!name) return;
+
         const originalHtml = btn.innerHTML;
         const originalClass = btn.className;
-        
-        // Find or create parent container for quantity selector
+
         const container = document.createElement('div');
         container.className = 'qty-adjuster-container';
         container.setAttribute('data-product-name', name);
@@ -440,33 +440,34 @@ function updateProductButtons() {
         container.setAttribute('data-product-image', img);
         container.setAttribute('data-btn-html', originalHtml);
         container.setAttribute('data-btn-class', originalClass);
-        
+
         btn.parentNode.insertBefore(container, btn);
         container.appendChild(btn);
     });
-    
-    // Now update all qty-adjuster-containers with the correct DOM based on the cart state
+
     const containers = document.querySelectorAll('.qty-adjuster-container');
     containers.forEach(container => {
-        const name = container.getAttribute('data-product-name');
-        const price = parseFloat(container.getAttribute('data-product-price'));
-        const img = container.getAttribute('data-product-image');
+        const name = container.getAttribute('data-product-name') || '';
+        const price = parseFloat(container.getAttribute('data-product-price') || '0');
+        const img = container.getAttribute('data-product-image') || '/static/product-placeholder.svg';
         const btnHtml = container.getAttribute('data-btn-html') || 'ADD';
         const btnClass = container.getAttribute('data-btn-class') || 'add-to-cart-btn';
-        
+        const safeNameAttr = _escapeAttr(name);
+        const safeImgAttr = _escapeAttr(img);
+
         const cartItem = cart.find(item => item.name === name);
-        
+
         if (cartItem && cartItem.quantity > 0) {
             container.innerHTML = `
                 <div class="qty-toggle">
-                    <button class="qty-btn" onclick="changeQuantity('${name.replace(/'/g, "\\'")}', -1, ${price}, '${img}', event)">−</button>
+                    <button type="button" class="qty-btn" data-action="change-quantity" data-title="${safeNameAttr}" data-delta="-1" data-price="${price}" data-img="${safeImgAttr}">−</button>
                     <span class="qty-val">${cartItem.quantity}</span>
-                    <button class="qty-btn" onclick="changeQuantity('${name.replace(/'/g, "\\'")}', 1, ${price}, '${img}', event)">+</button>
+                    <button type="button" class="qty-btn" data-action="change-quantity" data-title="${safeNameAttr}" data-delta="1" data-price="${price}" data-img="${safeImgAttr}">+</button>
                 </div>
             `;
         } else {
             container.innerHTML = `
-                <button class="${btnClass}" onclick="addToCart('${name.replace(/'/g, "\\'")}', ${price}, '${img}', event)">${btnHtml}</button>
+                <button type="button" class="${btnClass}" data-action="add-to-cart" data-title="${safeNameAttr}" data-price="${price}" data-img="${safeImgAttr}">${btnHtml}</button>
             `;
         }
     });

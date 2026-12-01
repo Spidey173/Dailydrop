@@ -19,7 +19,7 @@
   <!-- Centralized Stylesheet -->
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
 
-  <style>
+  <style nonce="{{ csp_nonce }}">
     body {
       background-color: var(--bg-base);
     }
@@ -139,5 +139,6 @@
       <p>We are fully committed to protecting your private details. We implement high-grade SSL transaction encryption, restrict access control permissions, and carry out periodic internal server audits to verify that user records stay completely safe from any outside breaches.</p>
     </div>
   </div>
+  <script src="/static/js/csp-handlers.js" defer></script>
 </body>
 </html>

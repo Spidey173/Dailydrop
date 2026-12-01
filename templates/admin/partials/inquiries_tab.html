@@ -17,7 +17,7 @@
                     </div>
                     <div class="input-group" style="max-width: 300px;">
                         <i class="fa-solid fa-magnifying-glass"></i>
-                        <input type="text" id="msgSearchInput" class="input-control" placeholder="Search inquiries..." onkeyup="filterMessages()">
+                        <input type="text" id="msgSearchInput" class="input-control" placeholder="Search inquiries..." data-keyup-action="filter-messages">
                     </div>
                 </div>
 
@@ -72,7 +72,7 @@
                                     </div>
                                 </td>
                                 <td style="text-align: right;">
-                                    <button class="btn btn-danger btn-sm" onclick="deleteMessage({{ msg.id }}, this)" title="Dismiss inquiry">
+                                    <button class="btn btn-danger btn-sm" data-action="delete-message" data-msg-id="{{ msg.id }}" title="Dismiss inquiry">
                                         <i class="fa-solid fa-trash-can"></i> Dismiss
                                     </button>
                                 </td>

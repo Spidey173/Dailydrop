@@ -2,7 +2,7 @@
     <nav class="admin-nav">
         <div class="brand-container">
             <img src="{{ url_for('static', filename='logo1.webp') }}" alt="Daily Drop Logo" class="brand-logo"
-                onerror="this.src='https://images.unsplash.com/photo-1542838132-92c53300491e?w=100'">
+                data-fallback-src="/static/product-placeholder.svg">
             <div class="brand-text">
                 <span class="brand-title">Daily Drop</span>
                 <span class="db-pulse">
@@ -11,7 +11,7 @@
             </div>
         </div>
         <div class="nav-actions">
-            <button class="btn btn-mint" onclick="openSqlLabModal()" title="Inspect the Advanced SQL queries powering this dashboard">
+            <button class="btn btn-mint" data-action="open-sql-lab" title="Inspect the Advanced SQL queries powering this dashboard">
                 <i class="fa-solid fa-code"></i> SQL Analytics Lab
             </button>
             <a href="{{ url_for('admin_orders') }}" class="btn btn-primary" title="View Customer Orders & Delivery Tracking">

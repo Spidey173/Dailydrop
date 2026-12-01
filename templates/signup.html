@@ -18,7 +18,7 @@
     <!-- Centralized Stylesheet -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
     
-    <style>
+    <style nonce="{{ csp_nonce }}">
         body {
             background-color: var(--bg-base);
             min-height: 100vh;
@@ -488,7 +488,7 @@
     </div>
 
     <!-- Client-side real-time validation logic -->
-    <script>
+    <script nonce="{{ csp_nonce }}">
         document.addEventListener('DOMContentLoaded', function() {
             // DOM Elements
             const form = document.querySelector('form');
@@ -607,5 +607,6 @@
             });
         });
     </script>
+  <script src="/static/js/csp-handlers.js" defer></script>
 </body>
 </html>

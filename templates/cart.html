@@ -19,7 +19,7 @@
   <!-- Centralized Stylesheet -->
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
 
-  <style>
+  <style nonce="{{ csp_nonce }}">
     body {
       background-color: var(--bg-base);
     }
@@ -456,7 +456,7 @@
             <span>Grand Total</span>
             <span id="totalPrice">Rs. 0.00</span>
           </div>
-          <button class="proceed-btn" onclick="proceedToCheckout()">
+          <button class="proceed-btn" data-action="proceed-to-checkout">
             Proceed to Checkout <i class="fas fa-arrow-right"></i>
           </button>
         </div>
@@ -464,7 +464,7 @@
     </div>
   </div>
   
-  <script>
+  <script nonce="{{ csp_nonce }}">
     // Initialize cart and load items when the page loads
     document.addEventListener('DOMContentLoaded', function() {
         updateCartCount();
@@ -548,17 +548,17 @@
             const itemDiv = document.createElement('div');
             itemDiv.className = 'cart-item';
             itemDiv.innerHTML = `
-                <img src="${item.image}" alt="${item.name}" onerror="this.src='/static/product-placeholder.svg'" />
+                <img src="${item.image}" alt="${item.name}" data-fallback-src="/static/product-placeholder.svg" />
                 <div class="cart-item-details">
                     <h3 class="cart-item-title">${item.name}</h3>
                     <div class="cart-item-price">Price: <span>Rs. ${unitPrice.toFixed(2)}</span></div>
                     <div class="cart-item-actions">
                         <div class="qty-controls">
-                            <button onclick="decreaseQuantity('${item.name}')" class="qty-btn">-</button>
+                            <button data-action="cart-decrease-qty" data-name="${item.name}" class="qty-btn">-</button>
                             <span class="qty-value">${item.quantity}</span>
-                            <button onclick="increaseQuantity('${item.name}')" class="qty-btn">+</button>
+                            <button data-action="cart-increase-qty" data-name="${item.name}" class="qty-btn">+</button>
                         </div>
-                        <button onclick="removeItem('${item.name}')" class="remove-btn">
+                        <button data-action="cart-remove-item" data-name="${item.name}" class="remove-btn">
                             <i class="fas fa-trash-alt"></i> Remove
                         </button>
                     </div>
@@ -626,5 +626,6 @@
 
     loadCart();
   </script>
+  <script src="/static/js/csp-handlers.js" defer></script>
 </body>
 </html>

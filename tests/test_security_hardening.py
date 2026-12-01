@@ -331,6 +331,54 @@ def test_security_headers_present_and_hsts_gated():
         assert "max-age=31536000" in res_prod.headers.get("Strict-Transport-Security", "")
 
 
+def test_csp_per_request_nonce_and_no_unsafe_inline_in_script_src():
+    """
+    Verify CSP emits a unique per-request nonce, forbids 'unsafe-inline' and 'unsafe-eval'
+    in script-src, and stamps the exact response nonce onto inline scripts in rendered HTML.
+    """
+    import re
+
+    app = create_app("testing")
+    with app.test_client() as client:
+        res1 = client.get("/login")
+        res2 = client.get("/login")
+
+    assert res1.status_code == 200
+    assert res2.status_code == 200
+
+    csp1 = res1.headers.get("Content-Security-Policy", "")
+    csp2 = res2.headers.get("Content-Security-Policy", "")
+
+    def _extract_script_src(csp_header: str) -> str:
+        for part in csp_header.split(";"):
+            part = part.strip()
+            if part.startswith("script-src "):
+                return part
+        return ""
+
+    script_src_1 = _extract_script_src(csp1)
+    script_src_2 = _extract_script_src(csp2)
+
+    assert script_src_1 and script_src_2
+    assert "'unsafe-inline'" not in script_src_1
+    assert "'unsafe-eval'" not in script_src_1
+    assert "object-src 'none'" in csp1
+    assert "base-uri 'self'" in csp1
+    assert "form-action 'self'" in csp1
+    assert "frame-ancestors 'none'" in csp1
+
+    m1 = re.search(r"'nonce-([^']+)'", script_src_1)
+    m2 = re.search(r"'nonce-([^']+)'", script_src_2)
+    assert m1 and m2
+    nonce1, nonce2 = m1.group(1), m2.group(1)
+    assert len(nonce1) >= 16
+    assert nonce1 != nonce2
+
+    html1 = res1.get_data(as_text=True)
+    assert f'<script nonce="{nonce1}"' in html1
+    assert f'<style nonce="{nonce1}"' in html1
+
+
 def test_login_rate_limit_triggers(monkeypatch):
     """Verify /login rate limit triggers after exceeding 10 requests per minute."""
     from services.auth_service import AuthService

@@ -16,7 +16,7 @@
   <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.ico') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <script>
+    <script nonce="{{ csp_nonce }}">
         window.CSRF_TOKEN = "{{ csrf_token() }}";
         if (typeof window !== 'undefined' && window.fetch) {
             const _origFetch = window.fetch;
@@ -38,7 +38,7 @@
         }
     </script>
 
-    <style>
+    <style nonce="{{ csp_nonce }}">
         :root {
             --bg-dark: #020805;
             --card-bg: rgba(16, 24, 18, 0.75);
@@ -700,7 +700,7 @@
             <div class="search-filter-box">
                 <div class="input-group">
                     <i class="fa-solid fa-magnifying-glass"></i>
-                    <input type="text" id="inquirySearchInput" class="input-control" placeholder="Search inquiries by customer name, email, subject, or message text..." onkeyup="filterInquiries()">
+                    <input type="text" id="inquirySearchInput" class="input-control" placeholder="Search inquiries by customer name, email, subject, or message text..." data-keyup-action="filter-inquiries">
                 </div>
             </div>
             <div style="font-size: 0.85rem; color: var(--text-muted); display: flex; align-items: center; gap: 8px;">
@@ -746,7 +746,7 @@
                             <i class="fa-regular fa-calendar-days" style="color: var(--info);"></i>
                             <span>{{ msg.timestamp|string|truncate(16, True, '') }}</span>
                         </div>
-                        <button class="btn btn-danger btn-sm" style="padding: 6px 14px; font-size: 0.78rem;" onclick="deleteInquiry({{ msg.id }}, this)" title="Dismiss / Delete inquiry">
+                        <button class="btn btn-danger btn-sm" style="padding: 6px 14px; font-size: 0.78rem;" data-action="delete-inquiry" data-msg-id="{{ msg.id }}" title="Dismiss / Delete inquiry">
                             <i class="fa-solid fa-trash-can"></i> Dismiss
                         </button>
                     </div>
@@ -768,7 +768,7 @@
         </div>
     </div>
 
-    <script>
+    <script nonce="{{ csp_nonce }}">
         // Live Search Filtering
         function filterInquiries() {
             const query = (document.getElementById('inquirySearchInput').value || '').toLowerCase().trim();
@@ -856,5 +856,6 @@
             setTimeout(() => toast.remove(), 3500);
         }
     </script>
+  <script src="/static/js/csp-handlers.js" defer></script>
 </body>
 </html>

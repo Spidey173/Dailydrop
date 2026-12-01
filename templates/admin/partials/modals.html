@@ -1,7 +1,7 @@
 <!-- ==================================================================== -->
     <!-- CUSTOMER AUDIENCE & RETENTION ENGINE MODAL                            -->
     <!-- ==================================================================== -->
-    <div class="modal-overlay" id="customerAudienceModal" onclick="handleAudienceOverlayClick(event)">
+    <div class="modal-overlay" id="customerAudienceModal" data-action="audience-overlay-click">
         <div class="modal-box extra-large">
             <div class="audience-modal-inner">
                 <div class="modal-header" style="margin-bottom: 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 14px;">
@@ -17,37 +17,37 @@
                             Real-time customer directory scored via Recency, Frequency &amp; Monetary window functions (<code style="color: var(--accent-peach);">NTILE(5)</code>) on PostgreSQL. Take direct 1-click marketing action on high-value buyers.
                         </p>
                     </div>
-                    <button class="modal-close" onclick="closeCustomerAudienceModal()">&times;</button>
+                    <button class="modal-close" data-action="close-audience-modal">&times;</button>
                 </div>
 
                 <!-- Segment Filter Tabs -->
                 <div class="audience-tabs-bar">
-                    <button class="audience-tab-btn active" id="audTab_at_risk" onclick="filterAudienceSegment('at_risk')">
+                    <button class="audience-tab-btn active" id="audTab_at_risk" data-action="filter-audience-segment" data-segment="at_risk">
                         <i class="fa-solid fa-triangle-exclamation" style="color: #FDA4AF;"></i>
                         At-Risk Champions (Win-Back)
                         <span class="audience-tab-badge" id="badgeCount_at_risk">{{ at_risk_count|default(0) }}</span>
                     </button>
-                    <button class="audience-tab-btn" id="audTab_vip" onclick="filterAudienceSegment('vip')">
+                    <button class="audience-tab-btn" id="audTab_vip" data-action="filter-audience-segment" data-segment="vip">
                         <i class="fa-solid fa-crown" style="color: #FDE68A;"></i>
                         VIP Champions
                         <span class="audience-tab-badge" id="badgeCount_vip">{{ vip_count|default(0) }}</span>
                     </button>
-                    <button class="audience-tab-btn" id="audTab_loyal" onclick="filterAudienceSegment('loyal')">
+                    <button class="audience-tab-btn" id="audTab_loyal" data-action="filter-audience-segment" data-segment="loyal">
                         <i class="fa-solid fa-heart" style="color: #FF9E7D;"></i>
                         Loyal Regulars
                         <span class="audience-tab-badge" id="badgeCount_loyal">{{ (loyal_customers|default([])|length)|default(0) }}</span>
                     </button>
-                    <button class="audience-tab-btn" id="audTab_promising" onclick="filterAudienceSegment('promising')">
+                    <button class="audience-tab-btn" id="audTab_promising" data-action="filter-audience-segment" data-segment="promising">
                         <i class="fa-solid fa-seedling" style="color: #DDD6FE;"></i>
                         Recent / Promising
                         <span class="audience-tab-badge" id="badgeCount_promising">--</span>
                     </button>
-                    <button class="audience-tab-btn" id="audTab_hibernating" onclick="filterAudienceSegment('hibernating')">
+                    <button class="audience-tab-btn" id="audTab_hibernating" data-action="filter-audience-segment" data-segment="hibernating">
                         <i class="fa-solid fa-moon" style="color: #CBD5E1;"></i>
                         Hibernating / Lost
                         <span class="audience-tab-badge" id="badgeCount_hibernating">--</span>
                     </button>
-                    <button class="audience-tab-btn" id="audTab_all" onclick="filterAudienceSegment('all')">
+                    <button class="audience-tab-btn" id="audTab_all" data-action="filter-audience-segment" data-segment="all">
                         <i class="fa-solid fa-layer-group"></i>
                         All Customers
                         <span class="audience-tab-badge" id="badgeCount_all">{{ rfm_customers|default([])|length }}</span>
@@ -58,10 +58,10 @@
                 <div class="audience-toolbar">
                     <div class="audience-search-box">
                         <i class="fa-solid fa-magnifying-glass"></i>
-                        <input type="text" id="audienceSearchInput" placeholder="Filter by customer name, email, phone, or city..." onkeyup="filterAudienceTable()">
+                        <input type="text" id="audienceSearchInput" placeholder="Filter by customer name, email, phone, or city..." data-keyup-action="filter-audience-table">
                     </div>
                     <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                        <select id="audienceCityFilter" class="select-control" onchange="filterAudienceTable()" style="padding: 7px 12px; font-size: 0.8rem; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: #FFFFFF; border-radius: 8px;">
+                        <select id="audienceCityFilter" class="select-control" data-change-action="filter-audience-table" style="padding: 7px 12px; font-size: 0.8rem; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: #FFFFFF; border-radius: 8px;">
                             <option value="all">All Metro Hubs</option>
                             <option value="Bangalore">Bangalore</option>
                             <option value="Delhi NCR">Delhi NCR</option>
@@ -69,7 +69,7 @@
                             <option value="Hyderabad">Hyderabad</option>
                             <option value="Pune">Pune</option>
                         </select>
-                        <button type="button" class="btn btn-outline btn-sm" onclick="exportAudienceCsv()" title="Download current segment audience as a CSV spreadsheet">
+                        <button type="button" class="btn btn-outline btn-sm" data-action="export-audience-csv" title="Download current segment audience as a CSV spreadsheet">
                             <i class="fa-solid fa-file-csv"></i> Export Audience CSV
                         </button>
                     </div>
@@ -100,7 +100,7 @@
                         Showing <strong id="audienceVisibleCount" style="color: #FFFFFF;">0</strong> customers
                     </span>
                     <div style="display: flex; gap: 10px;">
-                        <button type="button" class="btn btn-outline btn-sm" onclick="closeCustomerAudienceModal()">Close Explorer</button>
+                        <button type="button" class="btn btn-outline btn-sm" data-action="close-audience-modal">Close Explorer</button>
                     </div>
                 </div>
             </div>
@@ -117,18 +117,18 @@
                     <i class="fa-solid fa-database" style="color: var(--accent-sunset);"></i>
                     SQL Analytics Engineering Lab (PostgreSQL)
                 </h2>
-                <button class="modal-close" onclick="closeSqlLabModal()">&times;</button>
+                <button class="modal-close" data-action="close-sql-lab">&times;</button>
             </div>
             <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 16px;">
                 Inspect the production SQL queries executing advanced window functions (<code style="color: var(--accent-peach);">NTILE(5)</code>, <code style="color: var(--accent-peach);">LAG()</code>, <code style="color: var(--accent-peach);">SUM() OVER</code>), self-joins, and CTEs over 3,300+ orders:
             </p>
 
             <div class="sql-tab-buttons">
-                <button class="sql-tab-btn active" onclick="showSqlQuery('rfm')">01. RFM Segmentation [NTILE(5)]</button>
-                <button class="sql-tab-btn" onclick="showSqlQuery('mom')">02. MoM GMV Growth [LAG()]</button>
-                <button class="sql-tab-btn" onclick="showSqlQuery('pareto')">03. ABC Inventory [SUM() OVER]</button>
-                <button class="sql-tab-btn" onclick="showSqlQuery('basket')">04. Market Basket [Self-Join]</button>
-                <button class="sql-tab-btn" onclick="showSqlQuery('cohort')">05. Cohort Retention Matrix</button>
+                <button class="sql-tab-btn active" data-action="show-sql-query" data-query="rfm">01. RFM Segmentation [NTILE(5)]</button>
+                <button class="sql-tab-btn" data-action="show-sql-query" data-query="mom">02. MoM GMV Growth [LAG()]</button>
+                <button class="sql-tab-btn" data-action="show-sql-query" data-query="pareto">03. ABC Inventory [SUM() OVER]</button>
+                <button class="sql-tab-btn" data-action="show-sql-query" data-query="basket">04. Market Basket [Self-Join]</button>
+                <button class="sql-tab-btn" data-action="show-sql-query" data-query="cohort">05. Cohort Retention Matrix</button>
             </div>
 
             <pre class="sql-code-block" id="sqlCodeContainer"><code>-- Select a query above to view the production SQL</code></pre>
@@ -137,7 +137,7 @@
                 <span style="font-size: 0.78rem; color: var(--text-muted);">
                     ⚡ Executed on PostgreSQL with sub-15ms response latency.
                 </span>
-                <button type="button" class="btn btn-outline" onclick="closeSqlLabModal()">Close Inspector</button>
+                <button type="button" class="btn btn-outline" data-action="close-sql-lab">Close Inspector</button>
             </div>
         </div>
     </div>
@@ -150,9 +150,9 @@
         <div class="modal-box">
             <div class="modal-header">
                 <h2><i class="fa-solid fa-plus-circle" style="color: var(--accent-sunset);"></i> Add New Product</h2>
-                <button class="modal-close" onclick="closeAddModal()">&times;</button>
+                <button class="modal-close" data-action="close-add-modal">&times;</button>
             </div>
-            <form id="addProductForm" onsubmit="handleAddProduct(event)">
+            <form id="addProductForm" data-submit-action="handle-add-product">
                 <div class="form-grid">
                     <div class="form-group full">
                         <label>Product Name</label>
@@ -202,7 +202,7 @@
                     </div>
                 </div>
                 <div style="margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px;">
-                    <button type="button" class="btn btn-outline" onclick="closeAddModal()">Cancel</button>
+                    <button type="button" class="btn btn-outline" data-action="close-add-modal">Cancel</button>
                     <button type="submit" class="btn btn-primary">Save Product</button>
                 </div>
             </form>
@@ -214,9 +214,9 @@
         <div class="modal-box">
             <div class="modal-header">
                 <h2><i class="fa-solid fa-pen-to-square" style="color: var(--accent-sunset);"></i> Edit Product Details</h2>
-                <button class="modal-close" onclick="closeEditModal()">&times;</button>
+                <button class="modal-close" data-action="close-edit-modal">&times;</button>
             </div>
-            <form id="editProductForm" onsubmit="handleEditProduct(event)">
+            <form id="editProductForm" data-submit-action="handle-edit-product">
                 <input type="hidden" id="edit-product-id" name="product_id">
                 <div class="form-grid">
                     <div class="form-group full">
@@ -265,7 +265,7 @@
                     </div>
                 </div>
                 <div style="margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px;">
-                    <button type="button" class="btn btn-outline" onclick="closeEditModal()">Cancel</button>
+                    <button type="button" class="btn btn-outline" data-action="close-edit-modal">Cancel</button>
                     <button type="submit" class="btn btn-primary" id="editSubmitBtn">Save Changes</button>
                 </div>
             </form>

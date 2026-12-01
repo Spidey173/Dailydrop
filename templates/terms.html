@@ -19,7 +19,7 @@
   <!-- Centralized Stylesheet -->
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
 
-  <style>
+  <style nonce="{{ csp_nonce }}">
     body {
       background-color: var(--bg-base);
     }
@@ -115,5 +115,6 @@
       <p>Any stale items, quality complaints, or damaged packaging issues must be reported to our 24/7 help desk within 2 hours of delivery to qualify for full checkout replacements or refunds.</p>
     </div>
   </div>
+  <script src="/static/js/csp-handlers.js" defer></script>
 </body>
 </html>

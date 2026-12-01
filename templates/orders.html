@@ -22,7 +22,7 @@
   <!-- Centralized Stylesheet -->
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   
-  <style>
+  <style nonce="{{ csp_nonce }}">
     body {
       background-color: var(--bg-base);
       font-family: 'Outfit', sans-serif;
@@ -687,7 +687,7 @@
                 <!-- 4-Step Progress Visualization -->
                 <div class="progress-track-wrapper">
                     <div class="progress-bar-line">
-                        <div class="progress-bar-fill" style="width: {{ order.tracking.progress_percent|default(20) }}%;"></div>
+                        <div class="progress-bar-fill" data-progress="{{ order.tracking.progress_percent|default(20) }}"></div>
                     </div>
                     <div class="tracker-steps">
                         <!-- Step 1: Order Placed -->
@@ -742,7 +742,7 @@
                 <div class="order-items-grid">
                     {% for product in order.products %}
                     <div class="product-row">
-                        <img src="{{ product.image or product.image_path or '/static/product-placeholder.svg' }}" alt="{{ product.name }}" onerror="this.onerror=null; this.src='/static/product-placeholder.svg';">
+                        <img src="{{ product.image or product.image_path or '/static/product-placeholder.svg' }}" alt="{{ product.name }}" data-fallback-src="/static/product-placeholder.svg">
                         <div class="product-row-info">
                             <h4 class="product-row-name">{{ product.name }}</h4>
                             <div class="product-row-price">
@@ -761,7 +761,7 @@
     {% endif %}
   </div>
 
-  <script>
+  <script nonce="{{ csp_nonce }}">
     document.addEventListener('DOMContentLoaded', () => {
         updateCartCount();
         initDeliveryTrackers();
@@ -936,5 +936,6 @@
         setInterval(updateTrackers, 1000);
     }
   </script>
+  <script src="/static/js/csp-handlers.js" defer></script>
 </body>
 </html>

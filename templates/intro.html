@@ -26,7 +26,7 @@
     <!-- Centralized Stylesheet -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
 
-    <style>
+    <style nonce="{{ csp_nonce }}">
         :root {
             --intro-bg: #020805;
             --intro-surface: rgba(10, 24, 18, 0.7);
@@ -612,5 +612,6 @@
         </div>
     </section>
 
+  <script src="/static/js/csp-handlers.js" defer></script>
 </body>
 </html>

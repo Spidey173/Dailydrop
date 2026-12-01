@@ -57,7 +57,7 @@
                     </div>
                 </div>
 
-                <div class="stat-card" id="lowStockStatCard" style="cursor: pointer;" onclick="switchAdminTab('catalog'); toggleLowStockFilter(this);" title="Click to view Low Stock items">
+                <div class="stat-card" id="lowStockStatCard" style="cursor: pointer;" data-action="switch-admin-tab-low-stock" title="Click to view Low Stock items">
                     <div class="stat-card-top">
                         <span class="stat-label">Low Stock Alerts</span>
                         <div class="stat-icon-mini warning">
@@ -93,7 +93,7 @@
 
                 <div class="playbook-grid">
                     <!-- Action 1: RFM Churn Defense -->
-                    <div class="playbook-card action-card-clickable" onclick="openCustomerAudienceModal('at_risk')" title="Click to inspect and contact at-risk customers">
+                    <div class="playbook-card action-card-clickable" data-action="open-audience-modal" data-segment="at_risk" title="Click to inspect and contact at-risk customers">
                         <div class="playbook-top">
                             <div class="playbook-icon">
                                 <i class="fa-solid fa-crown" style="color: #FBBF24;"></i>
@@ -111,14 +111,14 @@
                             <span class="playbook-tag">
                                 <i class="fa-solid fa-bolt"></i> +₹{{ "{:,.0f}".format(at_risk_spend|default(48000)|float) }} at Stake
                             </span>
-                            <button type="button" class="playbook-cta-btn" onclick="event.stopPropagation(); openCustomerAudienceModal('at_risk');">
+                            <button type="button" class="playbook-cta-btn" data-action="open-audience-modal" data-segment="at_risk" data-stop-propagation="true">
                                 <i class="fa-solid fa-users-viewfinder"></i> View People &rarr;
                             </button>
                         </div>
                     </div>
 
                     <!-- Action 2: Darkstore Fleet Scaling -->
-                    <div class="playbook-card action-card-clickable" onclick="scrollToElement('hubOperationsBanner')" title="Click to view Darkstore Hub telemetry">
+                    <div class="playbook-card action-card-clickable" data-action="scroll-to-element" data-target="hubOperationsBanner" title="Click to view Darkstore Hub telemetry">
                         <div class="playbook-top">
                             <div class="playbook-icon">
                                 <i class="fa-solid fa-stopwatch" style="color: #FF6B4A;"></i>
@@ -134,14 +134,14 @@
                             <span class="playbook-tag">
                                 <i class="fa-solid fa-clock"></i> 7.24 Mins Avg Dispatch
                             </span>
-                            <button type="button" class="playbook-cta-btn" onclick="event.stopPropagation(); scrollToElement('hubOperationsBanner');">
+                            <button type="button" class="playbook-cta-btn" data-action="scroll-to-element" data-target="hubOperationsBanner" data-stop-propagation="true">
                                 <i class="fa-solid fa-truck-fast"></i> Inspect Hubs &rarr;
                             </button>
                         </div>
                     </div>
 
                     <!-- Action 3: 80/20 Inventory Allocation -->
-                    <div class="playbook-card action-card-clickable" onclick="switchTab('tabCatalog')" title="Click to inspect Class A catalog inventory">
+                    <div class="playbook-card action-card-clickable" data-action="switch-tab" data-tab="tabCatalog" title="Click to inspect Class A catalog inventory">
                         <div class="playbook-top">
                             <div class="playbook-icon">
                                 <i class="fa-solid fa-boxes-stacked" style="color: #FBBF24;"></i>
@@ -159,14 +159,14 @@
                             <span class="playbook-tag">
                                 <i class="fa-solid fa-coins"></i> +24% Capital Velocity
                             </span>
-                            <button type="button" class="playbook-cta-btn" onclick="event.stopPropagation(); switchTab('tabCatalog');">
+                            <button type="button" class="playbook-cta-btn" data-action="switch-tab" data-tab="tabCatalog" data-stop-propagation="true">
                                 <i class="fa-solid fa-boxes-stacked"></i> View Catalog &rarr;
                             </button>
                         </div>
                     </div>
 
                     <!-- Action 4: Basket Bundling -->
-                    <div class="playbook-card action-card-clickable" onclick="scrollToElement('marketBasketCard')" title="Click to inspect frequently bought combos">
+                    <div class="playbook-card action-card-clickable" data-action="scroll-to-element" data-target="marketBasketCard" title="Click to inspect frequently bought combos">
                         <div class="playbook-top">
                             <div class="playbook-icon">
                                 <i class="fa-solid fa-cart-shopping" style="color: #F43F5E;"></i>
@@ -188,7 +188,7 @@
                             <span class="playbook-tag">
                                 <i class="fa-solid fa-chart-line"></i> +₹65 Target AOV Lift
                             </span>
-                            <button type="button" class="playbook-cta-btn" onclick="event.stopPropagation(); scrollToElement('marketBasketCard');">
+                            <button type="button" class="playbook-cta-btn" data-action="scroll-to-element" data-target="marketBasketCard" data-stop-propagation="true">
                                 <i class="fa-solid fa-basket-shopping"></i> View Combos &rarr;
                             </button>
                         </div>
@@ -226,7 +226,7 @@
                     <span class="live-traffic-badge" title="Background traffic heartbeat keeps order volume fresh 24/7">
                         <span class="pulse-dot"></span> Traffic Engine: LIVE
                     </span>
-                    <button class="btn btn-traffic" id="trafficPulseBtn" onclick="triggerTrafficPulse(this)" title="Instantly spawn a live simulated order in PostgreSQL">
+                    <button class="btn btn-traffic" id="trafficPulseBtn" data-action="trigger-traffic-pulse" title="Instantly spawn a live simulated order in PostgreSQL">
                         <i class="fa-solid fa-bolt"></i> <span>Spawn Live Order</span>
                     </button>
                 </div>
@@ -246,9 +246,9 @@
                     </div>
                     <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                         <div class="time-range-group">
-                            <button class="time-toggle-btn" id="rangeBtn7" onclick="setChartTimeRange(7, this)">7D</button>
-                            <button class="time-toggle-btn" id="rangeBtn14" onclick="setChartTimeRange(14, this)">14D</button>
-                            <button class="time-toggle-btn active" id="rangeBtn30" onclick="setChartTimeRange(30, this)">30D</button>
+                            <button class="time-toggle-btn" id="rangeBtn7" data-action="set-chart-range" data-days="7">7D</button>
+                            <button class="time-toggle-btn" id="rangeBtn14" data-action="set-chart-range" data-days="14">14D</button>
+                            <button class="time-toggle-btn active" id="rangeBtn30" data-action="set-chart-range" data-days="30">30D</button>
                         </div>
                         <span class="chart-meta-pill" id="salesRangePill">
                             <i class="fa-solid fa-circle-dot"></i> Live 30-Day GMV: ₹{{ "{:,.2f}".format((sales_info.data if sales_info is defined and sales_info and sales_info.data else [])|sum) }}
@@ -270,11 +270,11 @@
                             <i class="fa-solid fa-user-group" style="color: var(--accent-peach);"></i>
                             Customer Retention Segments
                         </h3>
-                        <button type="button" class="playbook-cta-btn" onclick="openCustomerAudienceModal('all')" style="font-size: 0.72rem; padding: 3px 8px;">
+                        <button type="button" class="playbook-cta-btn" data-action="open-audience-modal" data-segment="all" style="font-size: 0.72rem; padding: 3px 8px;">
                             <i class="fa-solid fa-users"></i> View People &rarr;
                         </button>
                     </div>
-                    <div class="trio-canvas-box" onclick="openCustomerAudienceModal('all')" style="cursor: pointer;" title="Click to view all segmented customers">
+                    <div class="trio-canvas-box" data-action="open-audience-modal" data-segment="all" style="cursor: pointer;" title="Click to view all segmented customers">
                         <canvas id="rfmSegmentsChart"></canvas>
                         <div class="donut-center-badge">
                             <span class="donut-val">{{ stats.total_users|default(252) }}</span>
@@ -282,15 +282,15 @@
                         </div>
                     </div>
                     <div class="trio-legend-stats">
-                        <div class="legend-row" onclick="openCustomerAudienceModal('vip')" style="cursor: pointer;" title="Click to inspect VIP Champions">
+                        <div class="legend-row" data-action="open-audience-modal" data-segment="vip" style="cursor: pointer;" title="Click to inspect VIP Champions">
                             <span class="legend-label"><span class="legend-dot" style="background: #FF6B4A;"></span> VIP Champions (High Spend)</span>
                             <strong>{{ vip_count|default(35) }} users &rarr;</strong>
                         </div>
-                        <div class="legend-row" onclick="openCustomerAudienceModal('loyal')" style="cursor: pointer;" title="Click to inspect Loyal Regulars">
+                        <div class="legend-row" data-action="open-audience-modal" data-segment="loyal" style="cursor: pointer;" title="Click to inspect Loyal Regulars">
                             <span class="legend-label"><span class="legend-dot" style="background: #FBBF24;"></span> Loyal Regulars (Frequent)</span>
                             <strong>{{ (loyal_customers|default([])|length)|default(68) }} users &rarr;</strong>
                         </div>
-                        <div class="legend-row" onclick="openCustomerAudienceModal('at_risk')" style="cursor: pointer;" title="Click to inspect At-Risk Customers needing win-back">
+                        <div class="legend-row" data-action="open-audience-modal" data-segment="at_risk" style="cursor: pointer;" title="Click to inspect At-Risk Customers needing win-back">
                             <span class="legend-label"><span class="legend-dot" style="background: #F43F5E;"></span> At-Risk (Needs Win-Back)</span>
                             <strong style="color: #FDA4AF;">{{ at_risk_count|default(47) }} users &rarr;</strong>
                         </div>

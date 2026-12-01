@@ -200,9 +200,9 @@
           hasProductHeader = true;
         }
         html += `
-          <div class="cmd-item ${selectedClass}" data-index="${idx}" onclick="executeCommand(${idx})">
+          <div class="cmd-item ${selectedClass}" data-action="execute-command" data-index="${idx}">
             <div class="cmd-item-img-wrap">
-              <img src="${item.image}" alt="${item.title}" onerror="this.src='/static/product-placeholder.svg'" />
+              <img src="${item.image}" alt="${item.title}" data-fallback-src="/static/product-placeholder.svg" />
             </div>
             <div class="cmd-item-info">
               <div class="cmd-item-title">${highlightMatch(item.title, lowerQ)}</div>
@@ -217,7 +217,7 @@
           hasShortcutHeader = true;
         }
         html += `
-          <div class="cmd-item ${selectedClass}" data-index="${idx}" onclick="executeCommand(${idx})">
+          <div class="cmd-item ${selectedClass}" data-action="execute-command" data-index="${idx}">`
             <div class="cmd-item-icon">
               <i class="${item.icon}"></i>
             </div>

@@ -17,7 +17,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
   <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.ico') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <script>
+    <script nonce="{{ csp_nonce }}">
         window.CSRF_TOKEN = "{{ csrf_token() }}";
         if (typeof window !== 'undefined' && window.fetch) {
             const _origFetch = window.fetch;
@@ -39,7 +39,7 @@
         }
     </script>
 
-    <style>
+    <style nonce="{{ csp_nonce }}">
         :root {
             --bg-dark: #020805;
             --card-bg: rgba(16, 24, 18, 0.75);
@@ -790,23 +790,23 @@
                     <div class="input-group">
                         <i class="fa-solid fa-magnifying-glass"></i>
                         <input type="text" id="orderSearchInput" class="input-control"
-                            placeholder="Search orders by customer, phone, or address..." onkeyup="filterOrders()">
+                            placeholder="Search orders by customer, phone, or address..." data-keyup-action="filter-orders">
                     </div>
                 </div>
 
                 <!-- Status Filter Pills -->
                 <div class="filter-tabs">
-                    <button class="filter-pill active" data-filter="all" onclick="setFilter('all', this)">
+                    <button class="filter-pill active" data-filter="all" data-action="set-order-filter">
                         All Orders (<span id="countAll">{{ all_orders|length }}</span>)
                     </button>
-                    <button class="filter-pill" data-filter="Processing" onclick="setFilter('Processing', this)">
+                    <button class="filter-pill" data-filter="Processing" data-action="set-order-filter">
                         ⏳ Processing (<span id="countProcessing">{{ processing_count }}</span>)
                     </button>
                     <button class="filter-pill" data-filter="Out for Delivery"
-                        onclick="setFilter('Out for Delivery', this)">
+                        data-action="set-order-filter">
                         🚚 Out for Delivery (<span id="countDelivery">{{ delivery_count }}</span>)
                     </button>
-                    <button class="filter-pill" data-filter="Delivered" onclick="setFilter('Delivered', this)">
+                    <button class="filter-pill" data-filter="Delivered" data-action="set-order-filter">
                         ✅ Delivered (<span id="countDelivered">{{ delivered_count }}</span>)
                     </button>
                 </div>
@@ -881,7 +881,7 @@
                             <td>
                                 <select
                                     class="status-select {% if ord.status == 'Processing' %}status-processing{% elif ord.status == 'Out for Delivery' %}status-delivery{% else %}status-delivered{% endif %}"
-                                    onchange="updateOrderStatus({{ ord.order_id }}, this.value, this)">
+                                    data-change-action="update-order-status" data-order-id="{{ ord.order_id }}">
                                     <option value="Processing" {% if ord.status=='Processing' %}selected{% endif %}>⏳
                                         Processing</option>
                                     <option value="Out for Delivery" {% if ord.status=='Out for Delivery' %}selected{%
@@ -909,7 +909,7 @@
         </div>
     </div>
 
-    <script>
+    <script nonce="{{ csp_nonce }}">
         let currentStatusFilter = 'all';
 
         // Set Filter Tab
@@ -1024,6 +1024,7 @@
             setTimeout(() => toast.remove(), 3500);
         }
     </script>
+  <script src="/static/js/csp-handlers.js" defer></script>
 </body>
 
 </html>

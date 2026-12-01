@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
   <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.ico') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <script>
+    <script nonce="{{ csp_nonce }}">
         window.CSRF_TOKEN = "{{ csrf_token() }}";
         if (typeof window !== 'undefined' && window.fetch) {
             const _origFetch = window.fetch;
@@ -64,6 +64,7 @@
     <script src="{{ url_for('static', filename='js/admin/catalog.js') }}"></script>
     <script src="{{ url_for('static', filename='js/admin/inquiries.js') }}"></script>
     <script src="{{ url_for('static', filename='js/admin/common.js') }}"></script>
+  <script src="/static/js/csp-handlers.js" defer></script>
 </body>
 
 </html>

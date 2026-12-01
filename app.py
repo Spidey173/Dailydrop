@@ -10,6 +10,7 @@ import os
 import json
 import mimetypes
 import re
+import secrets
 import uuid
 from typing import Tuple, Optional
 from flask import Flask, g, render_template, request, redirect, url_for, flash, session
@@ -128,12 +129,13 @@ def create_app(config_name: Optional[str] = None) -> Flask:
 
     @app.before_request
     def assign_request_id():
-        """Read a validated X-Request-ID from incoming headers or generate a UUID4."""
+        """Read a validated X-Request-ID from incoming headers or generate a UUID4, and generate a CSP nonce."""
         incoming = (request.headers.get("X-Request-ID") or "").strip()
         if incoming and _REQUEST_ID_RE.match(incoming):
             g.request_id = incoming
         else:
             g.request_id = str(uuid.uuid4())
+        g.csp_nonce = secrets.token_urlsafe(16)
 
     @app.after_request
     def attach_request_id_header(response):
@@ -159,19 +161,23 @@ def create_app(config_name: Optional[str] = None) -> Flask:
             response.set_cookie("is_logged_in", "false", samesite="Lax", secure=cookie_secure, path="/")
 
         # Defensive HTTP Security Headers
+        nonce = getattr(g, "csp_nonce", "")
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://checkout.razorpay.com; "
-            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.googleapis.com; "
+            f"script-src 'self' 'nonce-{nonce}' https://checkout.razorpay.com https://cdn.jsdelivr.net; "
+            f"style-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.googleapis.com; "
+            "style-src-attr 'unsafe-inline'; "
+            "img-src 'self' data: https:; "
             "font-src 'self' data: https://cdnjs.cloudflare.com https://fonts.gstatic.com; "
-            "img-src 'self' data: https://images.unsplash.com https://*.razorpay.com; "
             "connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com https://lumberjack-cx.razorpay.com; "
-            "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; "
+            "frame-src https://api.razorpay.com https://checkout.razorpay.com; "
             "object-src 'none'; "
-            "base-uri 'self'"
+            "base-uri 'self'; "
+            "form-action 'self'; "
+            "frame-ancestors 'none'"
         )
         if not app.debug and not app.testing:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
@@ -183,6 +189,7 @@ def create_app(config_name: Optional[str] = None) -> Flask:
             "is_logged_in": bool("user_id" in session),
             "current_user_name": session.get("name", ""),
             "current_user_role": session.get("user_role", ""),
+            "csp_nonce": getattr(g, "csp_nonce", ""),
         }
 
     # Register all modular blueprints

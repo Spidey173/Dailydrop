@@ -23,7 +23,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}?v=20261028_2">
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script>
+  <script nonce="{{ csp_nonce }}">
     window.IS_USER_LOGGED_IN = {{ 'true' if is_logged_in else 'false' }};
     window.serverInitialProducts = {{ (products or []) | tojson }};
   </script>
@@ -161,7 +161,7 @@
   <div class="container">
     <div class="hero-slider">
       <div class="slide active">
-        <img src="/static/slider/Vegetables.webp?v=20261028_2" onerror="this.onerror=null; this.src='/static/slider/Vegetables.png?v=20261028_2'" alt="Vegetables" loading="eager" fetchpriority="high" decoding="async">
+        <img src="/static/slider/Vegetables.webp?v=20261028_2" data-fallback-src="/static/slider/Vegetables.png?v=20261028_2" alt="Vegetables" loading="eager" fetchpriority="high" decoding="async">
         <div class="slide-content">
           <span class="slide-badge"><i class="fas fa-bolt"></i> 10-Min Farm Fresh</span>
           <h2>Fresh veggies, great deals!</h2>
@@ -170,7 +170,7 @@
         </div>
       </div>
       <div class="slide">
-        <img src="/static/slider/dairy_and_breakfast.webp?v=20261028_2" onerror="this.onerror=null; this.src='/static/slider/dairy_and_breakfast.png?v=20261028_2'" alt="Dairy and Breakfast" loading="lazy" decoding="async">
+        <img src="/static/slider/dairy_and_breakfast.webp?v=20261028_2" data-fallback-src="/static/slider/dairy_and_breakfast.png?v=20261028_2" alt="Dairy and Breakfast" loading="lazy" decoding="async">
         <div class="slide-content">
           <span class="slide-badge"><i class="fas fa-sun"></i> Fresh Breakfast</span>
           <h2>Fresh dairy, perfect breakfasts!</h2>
@@ -179,7 +179,7 @@
         </div>
       </div>
       <div class="slide">
-        <img src="/static/slider/snacks.webp?v=20261028_2" onerror="this.onerror=null; this.src='/static/slider/snacks.png?v=20261028_2'" alt="Snacks" loading="lazy" decoding="async">
+        <img src="/static/slider/snacks.webp?v=20261028_2" data-fallback-src="/static/slider/snacks.png?v=20261028_2" alt="Snacks" loading="lazy" decoding="async">
         <div class="slide-content">
           <span class="slide-badge"><i class="fas fa-fire"></i> Cravings & Munchies</span>
           <h2>Delicious snacks & munchies!</h2>
@@ -188,7 +188,7 @@
         </div>
       </div>
       <div class="slide">
-        <img src="/static/slider/babycare.webp?v=20261028_2" onerror="this.onerror=null; this.src='/static/slider/babycare.png?v=20261028_2'" alt="Babycare" loading="lazy" decoding="async">
+        <img src="/static/slider/babycare.webp?v=20261028_2" data-fallback-src="/static/slider/babycare.png?v=20261028_2" alt="Babycare" loading="lazy" decoding="async">
         <div class="slide-content">
           <span class="slide-badge"><i class="fas fa-heart"></i> Gentle Baby Care</span>
           <h2>Gentle care for your little one!</h2>
@@ -197,7 +197,7 @@
         </div>
       </div>
       <div class="slide">
-        <img src="/static/slider/grocery.webp?v=20261028_2" onerror="this.onerror=null; this.src='/static/slider/grocery.png?v=20261028_2'" alt="Grocery" loading="lazy" decoding="async">
+        <img src="/static/slider/grocery.webp?v=20261028_2" data-fallback-src="/static/slider/grocery.png?v=20261028_2" alt="Grocery" loading="lazy" decoding="async">
         <div class="slide-content">
           <span class="slide-badge"><i class="fas fa-mortar-pestle"></i> Artisanal Pantry</span>
           <h2>Gourmet Groceries & Pantry Essentials</h2>
@@ -206,7 +206,7 @@
         </div>
       </div>
       <div class="slide">
-        <img src="/static/slider/beverages.webp?v=20261028_2" onerror="this.onerror=null; this.src='/static/slider/beverages.png?v=20261028_2'" alt="Beverages" loading="lazy" decoding="async">
+        <img src="/static/slider/beverages.webp?v=20261028_2" data-fallback-src="/static/slider/beverages.png?v=20261028_2" alt="Beverages" loading="lazy" decoding="async">
         <div class="slide-content">
           <span class="slide-badge"><i class="fas fa-glass-whiskey"></i> Chilled Refreshments</span>
           <h2>Refreshing Beverages & Craft Sodas</h2>
@@ -215,7 +215,7 @@
         </div>
       </div>
       <div class="slide">
-        <img src="/static/slider/frozen_foods.webp?v=20261028_2" onerror="this.onerror=null; this.src='/static/slider/frozen_foods.png?v=20261028_2'" alt="Frozen Foods" loading="lazy" decoding="async">
+        <img src="/static/slider/frozen_foods.webp?v=20261028_2" data-fallback-src="/static/slider/frozen_foods.png?v=20261028_2" alt="Frozen Foods" loading="lazy" decoding="async">
         <div class="slide-content">
           <span class="slide-badge"><i class="fas fa-ice-cream"></i> Gourmet Desserts</span>
           <h2>Premium Gelatos & Frozen Treats</h2>
@@ -245,7 +245,7 @@
       <!-- Fruits & Vegetables -->
       <a href="{{ url_for('vegetables') }}" class="category-card">
         <div class="image-container">
-          <img src="/static/image/vegetables.jpg?v=20261028_2" alt="Fruits & Vegetables" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='/static/product-placeholder.svg'">
+          <img src="/static/image/vegetables.jpg?v=20261028_2" alt="Fruits & Vegetables" loading="lazy" decoding="async" data-fallback-src="/static/product-placeholder.svg">
         </div>
         <h3>Fruits & Vegetables</h3>
       </a>
@@ -253,7 +253,7 @@
       <!-- Dairy & Breakfast -->
       <a href="{{ url_for('dairy_breakfast') }}" class="category-card">
         <div class="image-container">
-          <img src="/static/image/dairy.jpg?v=20261028_2" alt="Dairy & Breakfast" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='/static/product-placeholder.svg'">
+          <img src="/static/image/dairy.jpg?v=20261028_2" alt="Dairy & Breakfast" loading="lazy" decoding="async" data-fallback-src="/static/product-placeholder.svg">
         </div>
         <h3>Dairy & Breakfast</h3>
       </a>
@@ -261,7 +261,7 @@
       <!-- Snacks -->
       <a href="{{ url_for('snacks') }}" class="category-card">
         <div class="image-container">
-          <img src="/static/image/snaks.jpeg?v=20261028_2" alt="Snacks" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='/static/product-placeholder.svg'">
+          <img src="/static/image/snaks.jpeg?v=20261028_2" alt="Snacks" loading="lazy" decoding="async" data-fallback-src="/static/product-placeholder.svg">
         </div>
         <h3>Snacks</h3>
       </a>
@@ -269,7 +269,7 @@
       <!-- Baby Care -->
       <a href="{{ url_for('baby_care') }}" class="category-card">
         <div class="image-container">
-          <img src="/static/image/baby.png?v=20261028_2" alt="Baby Care" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='/static/product-placeholder.svg'">
+          <img src="/static/image/baby.png?v=20261028_2" alt="Baby Care" loading="lazy" decoding="async" data-fallback-src="/static/product-placeholder.svg">
         </div>
         <h3>Baby Care</h3>
       </a>
@@ -277,7 +277,7 @@
       <!-- Personal Care -->
       <a href="{{ url_for('personal_care') }}" class="category-card">
         <div class="image-container">
-          <img src="/static/image/personalcare.jpg?v=20261028_2" alt="Personal Care" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='/static/product-placeholder.svg'">
+          <img src="/static/image/personalcare.jpg?v=20261028_2" alt="Personal Care" loading="lazy" decoding="async" data-fallback-src="/static/product-placeholder.svg">
         </div>
         <h3>Personal Care</h3>
       </a>
@@ -285,7 +285,7 @@
       <!-- Household Items -->
       <a href="{{ url_for('household_items') }}" class="category-card">
         <div class="image-container">
-          <img src="/static/image/household.jpeg?v=20261028_2" alt="Household Items" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='/static/product-placeholder.svg'">
+          <img src="/static/image/household.jpeg?v=20261028_2" alt="Household Items" loading="lazy" decoding="async" data-fallback-src="/static/product-placeholder.svg">
         </div>
         <h3>Household Items</h3>
       </a>
@@ -293,7 +293,7 @@
       <!-- Home & Kitchen -->
       <a href="{{ url_for('home_kitchen') }}" class="category-card">
         <div class="image-container">
-          <img src="/static/image/kitchen.jpeg?v=20261028_2" alt="Home & Kitchen" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='/static/product-placeholder.svg'">
+          <img src="/static/image/kitchen.jpeg?v=20261028_2" alt="Home & Kitchen" loading="lazy" decoding="async" data-fallback-src="/static/product-placeholder.svg">
         </div>
         <h3>Home & Kitchen</h3>
       </a>
@@ -301,7 +301,7 @@
       <!-- Grocery -->
       <a href="{{ url_for('grocery') }}" class="category-card">
         <div class="image-container">
-          <img src="/static/image/grocery.jpeg?v=20261028_2" alt="Grocery" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='/static/product-placeholder.svg'">
+          <img src="/static/image/grocery.jpeg?v=20261028_2" alt="Grocery" loading="lazy" decoding="async" data-fallback-src="/static/product-placeholder.svg">
         </div>
         <h3>Grocery</h3>
       </a>
@@ -309,7 +309,7 @@
       <!-- Beverages -->
       <a href="{{ url_for('beverages') }}" class="category-card">
         <div class="image-container">
-          <img src="/static/image/beverages.jpg?v=20261028_2" alt="Beverages" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='/static/product-placeholder.svg'">
+          <img src="/static/image/beverages.jpg?v=20261028_2" alt="Beverages" loading="lazy" decoding="async" data-fallback-src="/static/product-placeholder.svg">
         </div>
         <h3>Beverages</h3>
       </a>
@@ -317,7 +317,7 @@
       <!-- Frozen Foods -->
       <a href="{{ url_for('frozen_foods') }}" class="category-card">
         <div class="image-container">
-          <img src="/static/image/frozen_foods.jpg?v=20261028_2" alt="Frozen Foods" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='/static/product-placeholder.svg'">
+          <img src="/static/image/frozen_foods.jpg?v=20261028_2" alt="Frozen Foods" loading="lazy" decoding="async" data-fallback-src="/static/product-placeholder.svg">
         </div>
         <h3>Frozen Foods</h3>
       </a>
@@ -340,7 +340,7 @@
 </section>
 
 
-  <button class="scroll-to-top" onclick="scrollToTop()">↑</button>
+  <button class="scroll-to-top" data-action="scroll-top">↑</button>
 
 <footer class="footer">
     <div class="container">
@@ -399,7 +399,7 @@
 
 
 
-<script>
+<script nonce="{{ csp_nonce }}">
 
 
     // Slider Functionality
@@ -507,14 +507,14 @@ function renderSearchResultsList(filteredProducts, searchTerm) {
 
     productCard.innerHTML = `
       <div class="product-image-container">
-        <button class="wishlist-heart-btn ${isWishlisted ? 'active' : ''}" data-product-id="${pId}" onclick="toggleWishlist(${pId}, event)" title="Save to Wishlist">
+        <button class="wishlist-heart-btn ${isWishlisted ? 'active' : ''}" data-product-id="${pId}" data-action="toggle-wishlist" title="Save to Wishlist">
           <i class="${isWishlisted ? 'fas' : 'far'} fa-heart"></i>
         </button>
-        <img src="${pImg}" alt="${pTitle}" class="product-image" loading="lazy" decoding="async" onclick="showDetails('${safeTitle}', ${product.price}, '${pImg}', '${pCat}')" style="cursor: pointer;" onerror="this.onerror=null; this.src='${defaultPlaceholder}'" />
+        <img src="${pImg}" alt="${pTitle}" class="product-image" loading="lazy" decoding="async" data-action="show-details" data-title="${safeTitle}" data-price="${product.price}" data-img="${pImg}" data-cat="${pCat}" style="cursor: pointer;" data-fallback-src="${defaultPlaceholder}" />
       </div>
       <div class="product-details">
         <div class="product-category">${pCat}</div>
-        <div class="product-title" onclick="showDetails('${safeTitle}', ${product.price}, '${pImg}', '${pCat}')" style="cursor: pointer;">${pTitle}</div>
+        <div class="product-title" data-action="show-details" data-title="${safeTitle}" data-price="${product.price}" data-img="${pImg}" data-cat="${pCat}" style="cursor: pointer;">${pTitle}</div>
         <div class="product-pricing">
           <span class="current-price">Rs.${pPrice}</span>
           ${product.discount ? `
@@ -522,7 +522,7 @@ function renderSearchResultsList(filteredProducts, searchTerm) {
             <span class="discount">${product.discount}% OFF</span>
           ` : ''}
         </div>
-        <button class="add-to-cart-btn" onclick="addToCart('${safeTitle}', ${product.price}, '${pImg}', this)"><i class="fas fa-plus"></i> ADD</button>
+        <button class="add-to-cart-btn" data-action="add-to-cart" data-title="${safeTitle}" data-price="${product.price}" data-img="${pImg}"><i class="fas fa-plus"></i> ADD</button>
       </div>
     `;
 
@@ -709,18 +709,18 @@ function renderPopularProducts() {
         
         productCard.innerHTML = `
             <div class="product-image-container">
-                <button class="wishlist-heart-btn ${isWishlisted ? 'active' : ''}" data-product-id="${pId}" onclick="toggleWishlist(${pId}, event)" title="Save to Wishlist">
+                <button class="wishlist-heart-btn ${isWishlisted ? 'active' : ''}" data-product-id="${pId}" data-action="toggle-wishlist" title="Save to Wishlist">
                     <i class="${isWishlisted ? 'fas' : 'far'} fa-heart"></i>
                 </button>
-                <img src="${pImg}" alt="${pTitle}" class="product-image" loading="lazy" decoding="async" onclick="showDetails('${safeTitle}', ${product.price}, '${pImg}', '${pCat}')" style="cursor: pointer;" onerror="this.onerror=null; this.src='${defaultPlaceholder}'" />
+                <img src="${pImg}" alt="${pTitle}" class="product-image" loading="lazy" decoding="async" data-action="show-details" data-title="${safeTitle}" data-price="${product.price}" data-img="${pImg}" data-cat="${pCat}" style="cursor: pointer;" data-fallback-src="${defaultPlaceholder}" />
             </div>
             <div class="product-details">
                 <div class="product-category">${pCat}</div>
-                <div class="product-title" onclick="showDetails('${safeTitle}', ${product.price}, '${pImg}', '${pCat}')" style="cursor: pointer;">${pTitle}</div>
+                <div class="product-title" data-action="show-details" data-title="${safeTitle}" data-price="${product.price}" data-img="${pImg}" data-cat="${pCat}" style="cursor: pointer;">${pTitle}</div>
                 <div class="product-pricing">
                     <span class="current-price">Rs.${pPrice}</span>
                 </div>
-                <button class="add-to-cart-btn" onclick="addToCart('${safeTitle}', ${product.price}, '${pImg}')"><i class="fas fa-plus"></i> ADD</button>
+                <button class="add-to-cart-btn" data-action="add-to-cart" data-title="${safeTitle}" data-price="${product.price}" data-img="${pImg}"><i class="fas fa-plus"></i> ADD</button>
             </div>
         `;
         grid.appendChild(productCard);
@@ -785,5 +785,6 @@ document.addEventListener('productsSynced', renderPopularProducts);
   </script>
 
   {% include 'includes/product_modal.html' %}
+  <script src="/static/js/csp-handlers.js" defer></script>
 </body>
 </html>

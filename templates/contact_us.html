@@ -19,7 +19,7 @@
   <!-- Centralized Stylesheet -->
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
 
-  <style>
+  <style nonce="{{ csp_nonce }}">
     body {
       background-color: var(--bg-base);
     }
@@ -385,7 +385,7 @@
     </div>
   </div>
 
-  <script>
+  <script nonce="{{ csp_nonce }}">
     document.addEventListener('DOMContentLoaded', function() {
         updateCartCount();
 
@@ -425,5 +425,6 @@
         alert("Message submitted successfully!");
     });
   </script>
+  <script src="/static/js/csp-handlers.js" defer></script>
 </body>
 </html>
