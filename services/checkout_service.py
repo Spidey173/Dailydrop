@@ -1,0 +1,420 @@
+"""
+Checkout service orchestrating Razorpay order initialization, pending_orders staging,
+and cryptographic payment verification.
+"""
+
+import json
+import logging
+import time
+from typing import Any, Callable, Dict, Optional, Tuple
+
+from core.config import Config
+from core.database import get_db_connection
+from psycopg2.extras import RealDictCursor
+from repositories.order_repository import delete_pending_order, get_pending_order, save_pending_order
+from services.currency_service import CurrencyService
+from services.idempotency_service import IdempotencyService
+from services.order_service import OrderService
+from services.payment_service import PaymentService
+
+logger = logging.getLogger(__name__)
+
+
+class CheckoutService:
+    """Service managing checkout order creation, pending_orders lifecycle, and payment verification."""
+
+    @staticmethod
+    def create_payment_order(
+        data: Dict[str, Any],
+        user_id: Optional[int],
+        session_name: str = "Customer",
+        idempotency_key: Optional[str] = None,
+    ) -> Tuple[Dict[str, Any], int]:
+        """
+        Initialize a Razorpay order and stage pending_orders state.
+        Moved verbatim from blueprints/cart.py::api_create_order.
+        """
+        if idempotency_key:
+            can_proceed, cached_resp, status_code = IdempotencyService.acquire(idempotency_key, user_id=user_id)
+            if not can_proceed:
+                return cached_resp, (status_code or 200)
+
+        products = data.get("products")
+        currency = data.get("currency", "INR")
+        notes = data.get("notes", {})
+
+        if products:
+            # DailyDrop cart products: Authoritative calculation strictly overrides client payloads
+            valid, err_msg, subtotal, fee, final_total = PaymentService.calculate_authoritative_total(products)
+            if not valid:
+                if idempotency_key:
+                    IdempotencyService.release(idempotency_key)
+                return {"success": False, "error": err_msg, "message": err_msg}, 400
+
+            amount_in_paise = CurrencyService.to_paise(final_total)
+            if amount_in_paise < 100:
+                if idempotency_key:
+                    IdempotencyService.release(idempotency_key)
+                return (
+                    {"success": False, "error": "Amount too small", "message": "Amount must be at least 100 paise"},
+                    400,
+                )
+
+            # If client also supplied an amount, verify it matches authoritative total to reject tampering
+            if "amount" in data:
+                try:
+                    client_paise = int(data["amount"])
+                    if client_paise != amount_in_paise:
+                        if idempotency_key:
+                            IdempotencyService.release(idempotency_key)
+                        return (
+                            {
+                                "success": False,
+                                "error": "Price tampering detected",
+                                "message": f"Client amount ({client_paise} paise) does not match authoritative total ({amount_in_paise} paise).",
+                            },
+                            400,
+                        )
+                except (ValueError, TypeError):
+                    if idempotency_key:
+                        IdempotencyService.release(idempotency_key)
+                    return (
+                        {
+                            "success": False,
+                            "error": "Invalid amount",
+                            "message": "Amount must be an integer representing paise",
+                        },
+                        400,
+                    )
+
+            user_prefix = user_id if user_id is not None else "anon"
+            receipt = data.get("receipt", f"rcpt_u{user_prefix}_{int(time.time())}")
+            notes.update({"user_id": str(user_prefix), "phone": data.get("phone_number", "")})
+
+        elif "amount" in data:
+            # Direct amount provided in paise (for standalone charges without cart items)
+            try:
+                amount_in_paise = int(data["amount"])
+            except (ValueError, TypeError):
+                if idempotency_key:
+                    IdempotencyService.release(idempotency_key)
+                return (
+                    {
+                        "success": False,
+                        "error": "Invalid amount",
+                        "message": "Amount must be an integer representing paise",
+                    },
+                    400,
+                )
+
+            if amount_in_paise < 100:
+                if idempotency_key:
+                    IdempotencyService.release(idempotency_key)
+                return (
+                    {"success": False, "error": "Amount too small", "message": "Amount must be at least 100 paise"},
+                    400,
+                )
+
+            receipt = data.get("receipt", f"rcpt_{int(time.time())}")
+            subtotal = float(CurrencyService.from_paise(amount_in_paise))
+            fee = 0.0
+            final_total = subtotal
+
+        else:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return (
+                {
+                    "success": False,
+                    "error": "Missing parameters",
+                    "message": "Either amount (in paise) or products list must be provided",
+                },
+                400,
+            )
+
+        # Call PaymentService to create the order with Razorpay
+        success, message, rzp_order, status_code = PaymentService.create_order(
+            amount_in_paise=amount_in_paise, receipt=receipt, currency=currency, notes=notes
+        )
+
+        if not success or not rzp_order:
+            return {"success": False, "error": message, "message": message}, status_code
+
+        # Persist pending checkout in database to safeguard against customer disconnects
+        if rzp_order and rzp_order.get("id"):
+            try:
+                save_pending_order(
+                    razorpay_order_id=rzp_order.get("id"),
+                    user_id=user_id,
+                    full_name=data.get("full_name", "") or session_name,
+                    phone_number=data.get("phone_number", ""),
+                    address=data.get("address", ""),
+                    products=products if products else [],
+                    total_amount=final_total,
+                    city=data.get("city", "Bangalore"),
+                )
+            except Exception as pe:
+                logger.warning(f"Could not persist pending order details for {rzp_order.get('id')}: {pe}")
+
+        response_payload = {
+            "success": True,
+            "order_id": rzp_order.get("id"),
+            "id": rzp_order.get("id"),
+            "amount": rzp_order.get("amount"),
+            "currency": rzp_order.get("currency", "INR"),
+            "key_id": Config.RAZORPAY_KEY_ID,
+            "receipt": rzp_order.get("receipt"),
+            "subtotal": subtotal,
+            "delivery_fee": fee,
+            "final_total": final_total,
+        }
+        if idempotency_key:
+            IdempotencyService.complete(idempotency_key, response_payload, status_code=200)
+
+        return response_payload, 200
+
+    @staticmethod
+    def verify_payment(
+        data: Dict[str, Any],
+        user_id: Optional[int],
+        session_name: str = "Customer",
+        idempotency_key: Optional[str] = None,
+        on_order_failure: Optional[Callable[[str, str, int, float, str, Any], None]] = None,
+    ) -> Tuple[Dict[str, Any], int]:
+        """
+        Cryptographically verify Razorpay payment signature, validate pending_orders, and persist order.
+        Moved verbatim from blueprints/cart.py::api_verify_payment.
+        """
+        razorpay_order_id = data.get("razorpay_order_id") or data.get("order_id")
+        razorpay_payment_id = data.get("razorpay_payment_id") or data.get("payment_id")
+        razorpay_signature = data.get("razorpay_signature") or data.get("signature")
+
+        # Idempotency check: prevent duplicate verification requests
+        if not idempotency_key and razorpay_payment_id:
+            idempotency_key = f"rzp_pay_{razorpay_payment_id}"
+
+        if idempotency_key:
+            can_proceed, cached_resp, status_code = IdempotencyService.acquire(idempotency_key, user_id=user_id)
+            if not can_proceed:
+                return cached_resp, (status_code or 200)
+
+        # 1. Require authenticated session
+        if not user_id:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return (
+                {"success": False, "error": "Unauthorized", "message": "Authentication required. Please log in."},
+                401,
+            )
+
+        # 2. Missing fields check
+        if not all([razorpay_order_id, razorpay_payment_id, razorpay_signature]):
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return (
+                {
+                    "success": False,
+                    "status": "failure",
+                    "error": "Missing fields",
+                    "message": "Missing required fields: razorpay_order_id, razorpay_payment_id, razorpay_signature",
+                },
+                400,
+            )
+
+        # 3. Cryptographic signature validation using HMAC-SHA256
+        is_valid = PaymentService.verify_payment_signature(
+            razorpay_order_id=razorpay_order_id,
+            razorpay_payment_id=razorpay_payment_id,
+            razorpay_signature=razorpay_signature,
+        )
+        if not is_valid:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return (
+                {
+                    "success": False,
+                    "status": "failure",
+                    "error": "Signature mismatch",
+                    "message": "Invalid payment signature. Transaction rejected.",
+                },
+                400,
+            )
+
+        # 4. Check if order was already recorded (idempotent retry from client or webhook)
+        try:
+            with get_db_connection() as conn:
+                with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+                    cursor.execute(
+                        "SELECT order_id, user_id FROM orders WHERE payment_id = %s OR payment_id = %s",
+                        (razorpay_payment_id, razorpay_order_id),
+                    )
+                    existing = cursor.fetchone()
+                    if existing:
+                        existing_uid = existing["user_id"] if isinstance(existing, dict) else existing[1]
+                        if str(existing_uid) != str(user_id):
+                            if idempotency_key:
+                                IdempotencyService.release(idempotency_key)
+                            return (
+                                {
+                                    "success": False,
+                                    "error": "Forbidden",
+                                    "message": "Unauthorized: Payment order does not belong to this user",
+                                },
+                                403,
+                            )
+
+                        ord_id = existing["order_id"] if isinstance(existing, dict) else existing[0]
+                        res_payload = {
+                            "success": True,
+                            "status": "success",
+                            "order_id": ord_id,
+                            "payment_id": razorpay_payment_id,
+                            "razorpay_order_id": razorpay_order_id,
+                            "message": "Payment already verified and order recorded.",
+                        }
+                        if idempotency_key:
+                            IdempotencyService.complete(idempotency_key, res_payload, status_code=200)
+                        return res_payload, 200
+        except Exception as db_err:
+            logger.warning(f"Error checking existing order: {db_err}")
+
+        # 5. Require a valid pending order owned by current user
+        pending = None
+        try:
+            pending = get_pending_order(razorpay_order_id)
+        except Exception as pe:
+            logger.warning(f"Could not load pending order {razorpay_order_id}: {pe}")
+
+        if not pending:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return (
+                {
+                    "success": False,
+                    "error": "Missing pending order",
+                    "message": "No pending order found for this payment transaction. Please restart checkout.",
+                },
+                400,
+            )
+
+        pending_user_id = pending.get("user_id")
+        if not pending_user_id or str(pending_user_id) != str(user_id):
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return (
+                {
+                    "success": False,
+                    "error": "Forbidden",
+                    "message": "Unauthorized: Payment order does not belong to this user",
+                },
+                403,
+            )
+
+        # Extract cart products from pending order
+        products = pending.get("products_data", [])
+        if isinstance(products, str):
+            try:
+                products = json.loads(products)
+            except Exception:
+                products = []
+
+        if not products:
+            products = data.get("products", [])
+
+        if not products:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return {"success": False, "error": "Empty cart", "message": "Cart cannot be empty"}, 400
+
+        # 6. Authoritative price & total recalculation from database
+        valid, err_msg, subtotal, fee, final_total = PaymentService.calculate_authoritative_total(
+            products, require_catalog=True
+        )
+        if not valid:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return {"success": False, "error": err_msg, "message": err_msg}, 400
+
+        # Ensure authorized pending amount matches authoritative order total
+        pending_total = float(pending.get("total_amount", 0.0))
+        if abs(pending_total - final_total) > 0.01:
+            logger.error(
+                f"Payment verification rejected: pending_orders amount (₹{pending_total:.2f}) "
+                f"does not match authoritative catalog total (₹{final_total:.2f}) for order {razorpay_order_id}"
+            )
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return (
+                {
+                    "success": False,
+                    "error": "Payment amount mismatch",
+                    "message": "Authorized payment amount does not match authoritative order total. Transaction rejected.",
+                },
+                400,
+            )
+
+        full_name = pending.get("full_name") or data.get("full_name", "") or session_name
+        phone_number = pending.get("phone_number") or data.get("phone_number", "")
+        address = pending.get("address") or data.get("address", "")
+        city = data.get("city") or (pending.get("city") if pending else None)
+
+        success, message, order_id = OrderService.create_order(
+            user_id=user_id,
+            full_name=full_name,
+            phone_number=phone_number,
+            address=address,
+            products=products,
+            total_amount=final_total,
+            payment_method="Razorpay",
+            payment_id=razorpay_payment_id,
+            status="Paid",
+            city=city,
+        )
+
+        if not success:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+
+            if on_order_failure is not None:
+                on_order_failure(
+                    razorpay_payment_id,
+                    razorpay_order_id,
+                    user_id,
+                    final_total,
+                    message or "Post-payment order persistence failed",
+                    products,
+                )
+
+            return (
+                {
+                    "success": False,
+                    "refund_status": "INITIATED",
+                    "payment_id": razorpay_payment_id,
+                    "razorpay_order_id": razorpay_order_id,
+                    "error": message,
+                    "message": f"Payment captured, but order could not be fulfilled: {message}. An automated full refund has been requested.",
+                },
+                422,
+            )
+
+        try:
+            delete_pending_order(razorpay_order_id)
+        except Exception:
+            pass
+
+        user_orders = OrderService.get_user_orders(user_id)
+        user_order_number = len(user_orders)
+
+        res_payload = {
+            "success": True,
+            "status": "success",
+            "order_id": order_id,
+            "user_order_number": user_order_number,
+            "payment_id": razorpay_payment_id,
+            "razorpay_order_id": razorpay_order_id,
+            "message": "Payment verified and order placed successfully!",
+        }
+        if idempotency_key:
+            IdempotencyService.complete(idempotency_key, res_payload, status_code=200)
+
+        return res_payload, 200
