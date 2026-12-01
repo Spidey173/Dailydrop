@@ -93,6 +93,7 @@ class Config:
 
     REDIS_SOCKET_TIMEOUT = float(os.getenv("REDIS_SOCKET_TIMEOUT", 0.5))
     CACHE_CATALOG_TTL = int(os.getenv("CACHE_CATALOG_TTL", 600))  # 10 minutes
+    ANALYTICS_CACHE_TTL = int(os.getenv("ANALYTICS_CACHE_TTL", 120))  # 2 minutes
     IDEMPOTENCY_TTL = int(os.getenv("IDEMPOTENCY_TTL", 86400))  # 24 hours
 
     # Performance & Static asset caching
