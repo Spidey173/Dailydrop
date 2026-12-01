@@ -1,6 +1,8 @@
 # 🛒 DailyDrop E-Commerce & Quick-Commerce Data Analytics Report
 
-Generated on 2026-11-01 18:55:51 using **PostgreSQL**.
+> **Note:** Results are computed on a deterministic synthetic dataset (`generate_demo_data.py`, seed=20261202) to demonstrate the pipeline; they are not production traffic.
+
+Generated on 2026-11-01 18:55:51 using **PostgreSQL**. _(Run `python analytics/generate_demo_data.py && python analytics/run_analytics.py` against local Docker Postgres to regenerate tables from the 2026-06–2026-11 synthetic dataset.)_
 
 ### 📈 Executive Revenue & Monthly MoM Growth KPIs
 

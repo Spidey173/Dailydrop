@@ -100,6 +100,19 @@ python app.py
 
 > _On macOS/Linux, you can also use `make migrate`, `make seed`, and `make run`._
 
+### Optional: Synthetic Analytics Demo Data
+The app starts with only the seeded catalog and demo accounts. To populate deterministic synthetic orders for the SQL analytics suite (never run automatically at startup):
+```bash
+# Populate 1,500 synthetic users (@demo.dailydrop.local) and ~7,000+ orders (idempotent)
+python analytics/generate_demo_data.py
+
+# Run all 6 SQL analytics queries and regenerate analytics/ANALYSIS_RESULTS.md
+python analytics/run_analytics.py
+
+# Remove ONLY the marked @demo.dailydrop.local synthetic rows (preserves real/admin accounts)
+python analytics/generate_demo_data.py --reset
+```
+
 ### Environment Variables
 See [`.env.example`](.env.example) for all supported keys:
 - `DATABASE_URL` — PostgreSQL connection string
