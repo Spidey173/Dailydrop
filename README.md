@@ -1,7 +1,6 @@
 # DailyDrop 🛒 — Full-Stack Quick-Commerce Web Application
 
 [![CI Pipeline](https://github.com/Spidey173/Dailydrop/actions/workflows/ci.yml/badge.svg)](https://github.com/Spidey173/Dailydrop/actions)
-[![Tests](https://img.shields.io/badge/Pytest-122%20Tests-brightgreen?style=flat-square&logo=pytest)](tests/)
 [![Backend](https://img.shields.io/badge/Python%203.11-Flask%203-blue?style=flat-square&logo=python)](app.py)
 [![Database](https://img.shields.io/badge/PostgreSQL-16-336791?style=flat-square&logo=postgresql&logoColor=white)](core/database.py)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat-square&logo=docker&logoColor=white)](docker-compose.yml)
@@ -103,7 +102,7 @@ python app.py
 ### Optional: Synthetic Analytics Demo Data
 The app starts with only the seeded catalog and demo accounts. To populate deterministic synthetic orders for the SQL analytics suite (never run automatically at startup):
 ```bash
-# Populate 1,500 synthetic users (@demo.dailydrop.local) and ~7,000+ orders (idempotent)
+# Populate 1,500 synthetic users (@demo.dailydrop.local) and 6,025 orders (idempotent)
 python analytics/generate_demo_data.py
 
 # Run all 6 SQL analytics queries and regenerate analytics/ANALYSIS_RESULTS.md
@@ -127,16 +126,19 @@ See [`.env.example`](.env.example) for all supported keys:
 
 ## 🧪 Testing & Linting
 
+Run `pytest -q` (requires Docker running for Testcontainers) to execute the full automated test suite:
+
 ```bash
-# Install dev & test dependencies (includes pytest, testcontainers, ruff, black)
+# Install dev & test dependencies (includes pytest, testcontainers, ruff, black, mypy)
 pip install -r requirements-dev.txt
 
-# Run full Pytest suite (122 tests; requires Docker running for Testcontainers)
+# Run full Pytest suite (requires Docker running for Testcontainers)
 pytest -q
 
-# Run Ruff linter & Black formatter (works on all OS; or `make lint` / `make format` on macOS/Linux)
+# Run Ruff linter, Black formatter, and mypy type check
 ruff check .
 black --check .
+mypy core/ services/ repositories/
 ```
 
 ---
@@ -165,7 +167,7 @@ Dailydrop/
 ├── scripts/              # Helper scripts (run.sh, run_tests.sh)
 ├── analytics/            # Offline BI scripts, SQL queries, CSVs, notebook
 ├── static/ & templates/  # Frontend assets & Jinja2 HTML templates
-├── tests/                # 122 automated Pytest tests
+├── tests/                # Automated Pytest suite (Run `pytest -q`)
 ├── Makefile              # Common run, test, lint, format, and audit commands
 └── pyproject.toml        # Project metadata, Ruff, Black, and coverage configuration
 ```
