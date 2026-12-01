@@ -14,7 +14,7 @@ Ensure PostgreSQL 16 is running (for example via `docker compose up -d postgres`
 ```bash
 python analytics/generate_demo_data.py
 ```
-*Inserts 1,500 synthetic users (`@demo.dailydrop.local`) across 6 uneven monthly cohorts (`2026-06`–`2026-11`) and ~7,000+ synthetic orders with realistic retention decay, evening/weekend peaks, and co-purchase bundles. Re-running is idempotent and will not duplicate rows.*
+*Inserts 1,500 synthetic users (`@demo.dailydrop.local`) across 6 uneven monthly cohorts (`2026-06`–`2026-11`) and 6,025 synthetic orders (5,714 delivered) with realistic retention decay, evening/weekend peaks, and co-purchase bundles. Re-running is idempotent and will not duplicate rows.*
 
 To remove **only** the marked `@demo.dailydrop.local` synthetic rows (never touching real or admin accounts):
 ```bash

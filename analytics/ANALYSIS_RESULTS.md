@@ -2,7 +2,7 @@
 
 > **Note:** Results are computed on a deterministic synthetic dataset (`generate_demo_data.py`, seed=20261202) to demonstrate the pipeline; they are not production traffic.
 
-Generated on 2026-11-01 18:55:51 using **PostgreSQL**. _(Run `python analytics/generate_demo_data.py && python analytics/run_analytics.py` against local Docker Postgres to regenerate tables from the 2026-06–2026-11 synthetic dataset.)_
+Generated on 2026-12-02 03:16:43 using **PostgreSQL**.
 
 ### 📈 Executive Revenue & Monthly MoM Growth KPIs
 
@@ -46,18 +46,12 @@ ORDER BY sales_month ASC
 
 | sales_month | total_orders | active_customers | monthly_gmv | average_order_value | mom_growth_pct | cumulative_gmv |
 | ----------- | ------------ | ---------------- | ----------- | ------------------- | -------------- | -------------- |
-| 2025-11     | 5            | 2                | 1738.00     | 347.60              | 0.0            | 1738.00        |
-| 2025-12     | 38           | 11               | 24944.00    | 656.42              | 1335.21        | 26682.00       |
-| 2026-01     | 62           | 19               | 28514.00    | 459.90              | 14.31          | 55196.00       |
-| 2026-02     | 101          | 35               | 48148.00    | 476.71              | 68.86          | 103344.00      |
-| 2026-03     | 149          | 50               | 82506.00    | 553.73              | 71.36          | 185850.00      |
-| 2026-04     | 188          | 62               | 107328.00   | 570.89              | 30.09          | 293178.00      |
-| 2026-05     | 252          | 81               | 134829.00   | 535.04              | 25.62          | 428007.00      |
-| 2026-06     | 296          | 95               | 153237.00   | 517.69              | 13.65          | 581244.00      |
-| 2026-07     | 414          | 123              | 199492.00   | 481.86              | 30.19          | 780736.00      |
-| 2026-08     | 475          | 142              | 241412.00   | 508.24              | 21.01          | 1022148.00     |
-| 2026-09     | 554          | 161              | 279985.40   | 505.39              | 15.98          | 1302133.40     |
-| 2026-10     | 674          | 198              | 352181.00   | 522.52              | 25.79          | 1654314.40     |
+| 2026-06     | 411          | 180              | 178956.00   | 435.42              | 0.0            | 178956.00      |
+| 2026-07     | 669          | 290              | 281775.00   | 421.19              | 57.45          | 460731.00      |
+| 2026-08     | 901          | 387              | 387218.00   | 429.76              | 37.42          | 847949.00      |
+| 2026-09     | 1105         | 484              | 461102.00   | 417.29              | 19.08          | 1309051.00     |
+| 2026-10     | 1386         | 580              | 585586.00   | 422.50              | 27.00          | 1894637.00     |
+| 2026-11     | 1242         | 507              | 531834.00   | 428.21              | -9.18          | 2426471.00     |
 
 ### 🎯 Customer RFM Segmentation & Lifecycle Clusters
 
@@ -70,7 +64,7 @@ WITH customer_aggregates AS (
         COUNT(o.order_id) AS total_orders,
         SUM(o.total_amount) AS total_spend,
         ROUND(AVG(o.total_amount), 2) AS avg_basket_size,
-        EXTRACT(DAY FROM ('2026-11-01'::timestamp - MAX(o.order_date)))::integer AS recency_days
+        EXTRACT(DAY FROM ((SELECT MAX(order_date) FROM orders) - MAX(o.order_date)))::integer AS recency_days
     FROM orders o
     WHERE o.status = 'Delivered'
     GROUP BY o.user_id, o.full_name, o.city
@@ -114,91 +108,111 @@ FROM rfm_scores
 ORDER BY total_spend DESC
 ```
 
-| user_id | customer_name   | city      | recency_days | total_orders | total_spend | avg_basket_size | r_score | f_score | m_score | rfm_cell | avg_rfm_score | customer_segment           |
-| ------- | --------------- | --------- | ------------ | ------------ | ----------- | --------------- | ------- | ------- | ------- | -------- | ------------- | -------------------------- |
-| 596     | Ritu Banerjee   | Bangalore | 4            | 73           | 39564.00    | 541.97          | 4       | 5       | 5       | 455      | 4.67          | Champions (VIP)            |
-| 637     | Ananya Nair     | Bangalore | 1            | 56           | 31445.00    | 561.52          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)            |
-| 619     | Sneha Nair      | Bangalore | 8            | 61           | 29428.00    | 482.43          | 3       | 5       | 5       | 355      | 4.33          | Loyal Customers            |
-| 491     | Prisha Kulkarni | Hyderabad | 1            | 61           | 29363.00    | 481.36          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)            |
-| 644     | Pooja Menon     | Bangalore | 1            | 60           | 29266.00    | 487.77          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)            |
-| 561     | Shweta Chopra   | Bangalore | 1            | 60           | 26988.00    | 449.80          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)            |
-| 713     | Sunita Reddy    | Delhi NCR | 0            | 47           | 25973.00    | 552.62          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)            |
-| 507     | Vikram Iyer     | Delhi NCR | 0            | 47           | 25014.00    | 532.21          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)            |
-| 515     | Arjun Mehta     | Delhi NCR | 5            | 46           | 24580.00    | 534.35          | 4       | 5       | 5       | 455      | 4.67          | Champions (VIP)            |
-| 719     | Ritu Deshmukh   | Bangalore | 10           | 26           | 24493.00    | 942.04          | 3       | 5       | 5       | 355      | 4.33          | Loyal Customers            |
-| 608     | Rahul Joshi     | Mumbai    | 3            | 38           | 23463.00    | 617.45          | 4       | 5       | 5       | 455      | 4.67          | Champions (VIP)            |
-| 714     | Pari Nair       | Delhi NCR | 3            | 42           | 22293.00    | 530.79          | 4       | 5       | 5       | 455      | 4.67          | Champions (VIP)            |
-| 660     | Rahul Bhat      | Pune      | 12           | 42           | 21901.00    | 521.45          | 2       | 5       | 5       | 255      | 4.00          | At Risk (High Value Churn) |
-| 691     | Rajesh Mehta    | Mumbai    | 1            | 38           | 21664.00    | 570.11          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)            |
-| 722     | Sunita Agarwal  | Mumbai    | 2            | 22           | 21252.00    | 966.00          | 4       | 5       | 5       | 455      | 4.67          | Champions (VIP)            |
+| user_id | customer_name   | city      | recency_days | total_orders | total_spend | avg_basket_size | r_score | f_score | m_score | rfm_cell | avg_rfm_score | customer_segment |
+| ------- | --------------- | --------- | ------------ | ------------ | ----------- | --------------- | ------- | ------- | ------- | -------- | ------------- | ---------------- |
+| 172     | Prisha Mehta    | Bangalore | 6            | 23           | 13536.00    | 588.52          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
+| 326     | Meera Mehta     | Bangalore | 0            | 20           | 11770.00    | 588.50          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
+| 110     | Shweta Menon    | Delhi NCR | 0            | 23           | 11703.00    | 508.83          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
+| 182     | Kavita Sharma   | Bangalore | 9            | 27           | 11630.00    | 430.74          | 4       | 5       | 5       | 455      | 4.67          | Champions (VIP)  |
+| 55      | Ishaan Agarwal  | Delhi NCR | 17           | 24           | 11290.00    | 470.42          | 4       | 5       | 5       | 455      | 4.67          | Champions (VIP)  |
+| 18      | Sunita Banerjee | Mumbai    | 6            | 27           | 11065.00    | 409.81          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
+| 175     | Meera Nair      | Hyderabad | 0            | 24           | 11020.00    | 459.17          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
+| 347     | Neha Reddy      | Delhi NCR | 8            | 19           | 10132.00    | 533.26          | 4       | 5       | 5       | 455      | 4.67          | Champions (VIP)  |
+| 321     | Diya Menon      | Delhi NCR | 9            | 22           | 10065.00    | 457.50          | 4       | 5       | 5       | 455      | 4.67          | Champions (VIP)  |
+| 72      | Rahul Patel     | Delhi NCR | 1            | 23           | 9703.00     | 421.87          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
+| 14      | Ritu Patel      | Mumbai    | 8            | 24           | 9685.00     | 403.54          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
+| 144     | Rajesh Deshmukh | Mumbai    | 36           | 20           | 9678.00     | 483.90          | 3       | 5       | 5       | 355      | 4.33          | Loyal Customers  |
+| 50      | Sunita Singh    | Bangalore | 9            | 22           | 9228.00     | 419.45          | 4       | 5       | 5       | 455      | 4.67          | Champions (VIP)  |
+| 91      | Rohan Verma     | Delhi NCR | 15           | 20           | 8836.00     | 441.80          | 4       | 5       | 5       | 455      | 4.67          | Champions (VIP)  |
+| 229     | Prisha Deshmukh | Bangalore | 0            | 20           | 8816.00     | 440.80          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
+| 275     | Neha Kulkarni   | Mumbai    | 8            | 19           | 8517.00     | 448.26          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
+| 295     | Arjun Sharma    | Bangalore | 22           | 19           | 8368.00     | 440.42          | 4       | 5       | 5       | 455      | 4.67          | Champions (VIP)  |
+| 215     | Meera Pillai    | Hyderabad | 1            | 20           | 8312.00     | 415.60          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
+| 31      | Sneha Sharma    | Delhi NCR | 63           | 13           | 8299.00     | 638.38          | 3       | 5       | 5       | 355      | 4.33          | Loyal Customers  |
+| 109     | Vikram Patel    | Delhi NCR | 64           | 18           | 8268.00     | 459.33          | 3       | 5       | 5       | 355      | 4.33          | Loyal Customers  |
+| 317     | Rajesh Pillai   | Hyderabad | 2            | 13           | 8127.00     | 625.15          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
+| 540     | Vihaan Agarwal  | Delhi NCR | 6            | 16           | 7992.00     | 499.50          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
+| 177     | Vihaan Verma    | Bangalore | 30           | 19           | 7990.00     | 420.53          | 4       | 5       | 5       | 455      | 4.67          | Champions (VIP)  |
+| 141     | Meera Verma     | Delhi NCR | 0            | 17           | 7984.00     | 469.65          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
+| 88      | Shweta Chopra   | Delhi NCR | 6            | 22           | 7984.00     | 362.91          | 5       | 5       | 5       | 555      | 5.00          | Champions (VIP)  |
 
-### 🔄 Monthly Cohort Retention Heatmap Analysis
+### 🔄 Monthly Cohort Retention Matrix (Right-Censored M0–M5)
 
 ```sql
-WITH customer_first_purchase AS (
-    SELECT 
+WITH latest_month AS (
+    SELECT MAX(TO_CHAR(order_date, 'YYYY-MM')) AS max_ym
+    FROM orders
+    WHERE status = 'Delivered'
+),
+customer_first_purchase AS (
+    SELECT
         user_id,
         MIN(TO_CHAR(order_date, 'YYYY-MM')) AS cohort_month
     FROM orders
     WHERE status = 'Delivered'
     GROUP BY user_id
 ),
-cohort_size AS (
-    SELECT 
-        cohort_month,
-        COUNT(DISTINCT user_id) AS cohort_customer_count
-    FROM customer_first_purchase
-    GROUP BY cohort_month
+cohort_base AS (
+    SELECT
+        fp.cohort_month,
+        COUNT(DISTINCT fp.user_id) AS cohort_size,
+        ROUND(SUM(o.total_amount) / COUNT(DISTINCT fp.user_id), 2) AS revenue_per_user,
+        (
+            (CAST(SUBSTR(lm.max_ym, 1, 4) AS INTEGER) - CAST(SUBSTR(fp.cohort_month, 1, 4) AS INTEGER)) * 12 +
+            (CAST(SUBSTR(lm.max_ym, 6, 2) AS INTEGER) - CAST(SUBSTR(fp.cohort_month, 6, 2) AS INTEGER))
+        ) AS max_observable_offset
+    FROM customer_first_purchase fp
+    JOIN orders o ON o.user_id = fp.user_id AND o.status = 'Delivered'
+    CROSS JOIN latest_month lm
+    GROUP BY fp.cohort_month, lm.max_ym
 ),
-customer_orders_by_month AS (
+customer_activity AS (
     SELECT DISTINCT
         o.user_id,
         fp.cohort_month,
-        TO_CHAR(o.order_date, 'YYYY-MM') AS order_month
+        (
+            (CAST(SUBSTR(TO_CHAR(o.order_date, 'YYYY-MM'), 1, 4) AS INTEGER) - CAST(SUBSTR(fp.cohort_month, 1, 4) AS INTEGER)) * 12 +
+            (CAST(SUBSTR(TO_CHAR(o.order_date, 'YYYY-MM'), 6, 2) AS INTEGER) - CAST(SUBSTR(fp.cohort_month, 6, 2) AS INTEGER))
+        ) AS month_offset
     FROM orders o
     JOIN customer_first_purchase fp ON o.user_id = fp.user_id
     WHERE o.status = 'Delivered'
 ),
-cohort_progression AS (
-    SELECT 
-        com.cohort_month,
-        com.order_month,
-        (
-            (CAST(SUBSTR(com.order_month, 1, 4) AS INTEGER) - CAST(SUBSTR(com.cohort_month, 1, 4) AS INTEGER)) * 12 +
-            (CAST(SUBSTR(com.order_month, 6, 2) AS INTEGER) - CAST(SUBSTR(com.cohort_month, 6, 2) AS INTEGER))
-        ) AS month_number,
-        COUNT(DISTINCT com.user_id) AS active_customers
-    FROM customer_orders_by_month com
-    GROUP BY com.cohort_month, com.order_month
+cohort_counts AS (
+    SELECT
+        cohort_month,
+        COUNT(DISTINCT CASE WHEN month_offset = 0 THEN user_id END) AS m0_users,
+        COUNT(DISTINCT CASE WHEN month_offset = 1 THEN user_id END) AS m1_users,
+        COUNT(DISTINCT CASE WHEN month_offset = 2 THEN user_id END) AS m2_users,
+        COUNT(DISTINCT CASE WHEN month_offset = 3 THEN user_id END) AS m3_users,
+        COUNT(DISTINCT CASE WHEN month_offset = 4 THEN user_id END) AS m4_users,
+        COUNT(DISTINCT CASE WHEN month_offset = 5 THEN user_id END) AS m5_users
+    FROM customer_activity
+    GROUP BY cohort_month
 )
-SELECT 
-    cp.cohort_month,
-    cs.cohort_customer_count AS cohort_size,
-    cp.month_number,
-    cp.active_customers,
-    ROUND((cp.active_customers * 100.0) / cs.cohort_customer_count, 1) AS retention_rate_pct
-FROM cohort_progression cp
-JOIN cohort_size cs ON cp.cohort_month = cs.cohort_month
-ORDER BY cp.cohort_month ASC, cp.month_number ASC
+SELECT
+    cb.cohort_month,
+    cb.cohort_size,
+    ROUND((cc.m0_users * 100.0) / cb.cohort_size, 1) AS m0_pct,
+    CASE WHEN cb.max_observable_offset >= 1 THEN ROUND((cc.m1_users * 100.0) / cb.cohort_size, 1) ELSE NULL END AS m1_pct,
+    CASE WHEN cb.max_observable_offset >= 2 THEN ROUND((cc.m2_users * 100.0) / cb.cohort_size, 1) ELSE NULL END AS m2_pct,
+    CASE WHEN cb.max_observable_offset >= 3 THEN ROUND((cc.m3_users * 100.0) / cb.cohort_size, 1) ELSE NULL END AS m3_pct,
+    CASE WHEN cb.max_observable_offset >= 4 THEN ROUND((cc.m4_users * 100.0) / cb.cohort_size, 1) ELSE NULL END AS m4_pct,
+    CASE WHEN cb.max_observable_offset >= 5 THEN ROUND((cc.m5_users * 100.0) / cb.cohort_size, 1) ELSE NULL END AS m5_pct,
+    cb.revenue_per_user
+FROM cohort_base cb
+JOIN cohort_counts cc ON cb.cohort_month = cc.cohort_month
+ORDER BY cb.cohort_month ASC
 ```
 
-| cohort_month | cohort_size | month_number | active_customers | retention_rate_pct |
-| ------------ | ----------- | ------------ | ---------------- | ------------------ |
-| 2025-11      | 2           | 0            | 2                | 100.0              |
-| 2025-11      | 2           | 1            | 2                | 100.0              |
-| 2025-11      | 2           | 2            | 2                | 100.0              |
-| 2025-11      | 2           | 3            | 2                | 100.0              |
-| 2025-11      | 2           | 4            | 2                | 100.0              |
-| 2025-11      | 2           | 5            | 2                | 100.0              |
-| 2025-11      | 2           | 6            | 2                | 100.0              |
-| 2025-11      | 2           | 7            | 2                | 100.0              |
-| 2025-11      | 2           | 8            | 2                | 100.0              |
-| 2025-11      | 2           | 9            | 2                | 100.0              |
-| 2025-11      | 2           | 10           | 2                | 100.0              |
-| 2025-11      | 2           | 11           | 2                | 100.0              |
-| 2025-12      | 9           | 0            | 9                | 100.0              |
-| 2025-12      | 9           | 1            | 6                | 66.7               |
-| 2025-12      | 9           | 2            | 8                | 88.9               |
+| cohort_month | cohort_size | m0_pct | m1_pct | m2_pct | m3_pct | m4_pct | m5_pct | revenue_per_user |
+| ------------ | ----------- | ------ | ------ | ------ | ------ | ------ | ------ | ---------------- |
+| 2026-06      | 180         | 100.0  | 36.1   | 27.2   | 20.6   | 15.0   | 12.2   | 2459.49          |
+| 2026-07      | 225         | 100.0  | 34.7   | 27.1   | 17.8   | 13.8   | -      | 1930.05          |
+| 2026-08      | 260         | 100.0  | 35.0   | 26.9   | 20.4   | -      | -      | 1818.63          |
+| 2026-09      | 295         | 100.0  | 34.9   | 25.8   | -      | -      | -      | 1472.86          |
+| 2026-10      | 340         | 100.0  | 36.8   | -      | -      | -      | -      | 1356.15          |
+| 2026-11      | 200         | 100.0  | -      | -      | -      | -      | -      | 905.36           |
 
 ### 🛒 Market Basket Analysis & Product Co-Purchases
 
@@ -250,23 +264,28 @@ ORDER BY pf.times_bought_together DESC
 LIMIT 50
 ```
 
-| product_a_name                          | category_a          | product_b_name                          | category_b          | times_bought_together | pair_support_pct | affinity_type            |
-| --------------------------------------- | ------------------- | --------------------------------------- | ------------------- | --------------------- | ---------------- | ------------------------ |
-| Pepsi Refreshing Soda Can (300 ml)      | Beverages           | Sprite Clear Lemon-Lime Bottle (750 ml) | Beverages           | 17                    | 0.53             | Within-Category Affinity |
-| Cavin's Badam Flavoured Milk (200 ml)   | Beverages           | Sting Energy Drink Pet Bottle (250 ml)  | Beverages           | 17                    | 0.53             | Within-Category Affinity |
-| Coca-Cola Refreshing Soda Can (300 ml)  | Beverages           | Fanta Orange Soda Bottle (750 ml)       | Beverages           | 17                    | 0.53             | Within-Category Affinity |
-| Fresh Mango Sweet Lassi (250 ml)        | Beverages           | Sprite Lemon & Lime Can (300 ml)        | Beverages           | 16                    | 0.50             | Within-Category Affinity |
-| Amul Rose Flavour Sweet Lassi (200 ml)  | Beverages           | Real Lychee Fruit Lassi (200 ml)        | Beverages           | 16                    | 0.50             | Within-Category Affinity |
-| Coca-Cola Refreshing Soda Can (300 ml)  | Beverages           | Sprite Clear Lemon-Lime Bottle (750 ml) | Beverages           | 15                    | 0.47             | Within-Category Affinity |
-| Cavin's Badam Flavoured Milk (200 ml)   | Beverages           | Sprite Clear Lemon-Lime Bottle (750 ml) | Beverages           | 15                    | 0.47             | Within-Category Affinity |
-| Cavin's Badam Flavoured Milk (200 ml)   | Beverages           | Pepsi Cola Soft Drink Bottle (750 ml)   | Beverages           | 15                    | 0.47             | Within-Category Affinity |
-| Amul Rose Flavour Sweet Lassi (200 ml)  | Beverages           | Fanta Orange Soda Bottle (750 ml)       | Beverages           | 14                    | 0.44             | Within-Category Affinity |
-| Fresh White Cauliflower (1 pc, ~600 g)  | Fruits & Vegetables | Imported Crisp Green Apples (500 g)     | Fruits & Vegetables | 13                    | 0.41             | Within-Category Affinity |
-| Real Lychee Fruit Lassi (200 ml)        | Beverages           | Sprite Lemon & Lime Can (300 ml)        | Beverages           | 13                    | 0.41             | Within-Category Affinity |
-| Coca-Cola Refreshing Soda Can (300 ml)  | Beverages           | Govind Sweet Creamy Lassi (200 ml)      | Beverages           | 13                    | 0.41             | Within-Category Affinity |
-| Pepsi Refreshing Soda Can (300 ml)      | Beverages           | Sprite Lemon & Lime Can (300 ml)        | Beverages           | 13                    | 0.41             | Within-Category Affinity |
-| Sprite Clear Lemon-Lime Bottle (750 ml) | Beverages           | Sting Energy Drink Pet Bottle (250 ml)  | Beverages           | 13                    | 0.41             | Within-Category Affinity |
-| Pepsi Cola Soft Drink Bottle (750 ml)   | Beverages           | Sprite Clear Lemon-Lime Bottle (750 ml) | Beverages           | 13                    | 0.41             | Within-Category Affinity |
+| product_a_name                                     | category_a          | product_b_name                                      | category_b          | times_bought_together | pair_support_pct | affinity_type            |
+| -------------------------------------------------- | ------------------- | --------------------------------------------------- | ------------------- | --------------------- | ---------------- | ------------------------ |
+| Aashirvaad Iodised Salt (1 kg)                     | Grocery             | Organic Blueberry Cinnamon Flax Cereal (300 g)      | Dairy & Breakfast   | 232                   | 4.06             | Cross-Category Bundle    |
+| Royal Gala Fresh Apples (1 kg)                     | Fruits & Vegetables | Fresh Robusta Bananas (1 kg)                        | Fruits & Vegetables | 230                   | 4.03             | Within-Category Affinity |
+| Johnson & Johnson Band-Aid Washproof (Pack of 20)  | Personal Care       | Rey Naturals Pure Cold-Pressed Castor Oil (200 ml)  | Personal Care       | 216                   | 3.78             | Within-Category Affinity |
+| Colgate Strong Teeth Anticavity Toothpaste (150 g) | Personal Care       | Colgate Total 12-Hour Protection Toothpaste (120 g) | Personal Care       | 214                   | 3.75             | Within-Category Affinity |
+| Organic Blueberry Cinnamon Flax Cereal (300 g)     | Dairy & Breakfast   | Cadbury Bournvita Health Drink (500 g)              | Dairy & Breakfast   | 210                   | 3.68             | Within-Category Affinity |
+| Aashirvaad Iodised Salt (1 kg)                     | Grocery             | Aashirvaad Shudh Chakki Atta (5 kg)                 | Grocery             | 208                   | 3.64             | Within-Category Affinity |
+| India Gate Basmati Rice (1 kg)                     | Grocery             | Tata Sampann Fine Besan (500 g)                     | Grocery             | 208                   | 3.64             | Within-Category Affinity |
+| Johnson & Johnson Band-Aid Washproof (Pack of 20)  | Personal Care       | Cadbury Bournvita Health Drink (500 g)              | Dairy & Breakfast   | 207                   | 3.62             | Cross-Category Bundle    |
+| Fresh Seedless Black Grapes (500 g)                | Fruits & Vegetables | Fresh Purple Round Brinjal (500 g)                  | Fruits & Vegetables | 204                   | 3.57             | Within-Category Affinity |
+| Godrej aer Pocket Bathroom Fragrance (10 g)        | Household           | Odonil Room Air Freshener Spray (240 ml)            | Household           | 199                   | 3.48             | Within-Category Affinity |
+| Britannia White Sandwich Bread (400 g)             | Dairy & Breakfast   | Britannia 100% Whole Wheat Brown Bread (400 g)      | Dairy & Breakfast   | 198                   | 3.47             | Within-Category Affinity |
+| Air Mist Instant Room Deodorizer (250 ml)          | Household           | Air Wick Automatic Spray Refill (250 ml)            | Household           | 194                   | 3.40             | Within-Category Affinity |
+| Aashirvaad Iodised Salt (1 kg)                     | Grocery             | Fresh Robusta Bananas (1 kg)                        | Fruits & Vegetables | 19                    | 0.33             | Cross-Category Bundle    |
+| Aashirvaad Iodised Salt (1 kg)                     | Grocery             | Royal Gala Fresh Apples (1 kg)                      | Fruits & Vegetables | 17                    | 0.30             | Cross-Category Bundle    |
+| Fresh Robusta Bananas (1 kg)                       | Fruits & Vegetables | Organic Blueberry Cinnamon Flax Cereal (300 g)      | Dairy & Breakfast   | 14                    | 0.25             | Cross-Category Bundle    |
+| Fresh Robusta Bananas (1 kg)                       | Fruits & Vegetables | Rey Naturals Pure Cold-Pressed Castor Oil (200 ml)  | Personal Care       | 13                    | 0.23             | Cross-Category Bundle    |
+| Odonil Room Air Freshener Spray (240 ml)           | Household           | Air Wick Automatic Spray Refill (250 ml)            | Household           | 13                    | 0.23             | Within-Category Affinity |
+| Ariel Matic Front Load Detergent Powder (1 kg)     | Household           | Organic Blueberry Cinnamon Flax Cereal (300 g)      | Dairy & Breakfast   | 13                    | 0.23             | Cross-Category Bundle    |
+| Aashirvaad Iodised Salt (1 kg)                     | Grocery             | Ariel Matic Front Load Detergent Powder (1 kg)      | Household           | 12                    | 0.21             | Cross-Category Bundle    |
+| Cadbury Bournvita Health Drink (500 g)             | Dairy & Breakfast   | Whole Cardamom Pods (50 g)                          | Grocery             | 11                    | 0.19             | Cross-Category Bundle    |
 
 ### ⚡ Quick-Commerce 10-Minute SLA & Hourly Rush Analysis
 
@@ -303,21 +322,22 @@ ORDER BY hour_of_day ASC
 
 | hour_of_day | operational_window           | total_orders | total_revenue | avg_delivery_minutes | sla_breaches | sla_breach_rate_pct |
 | ----------- | ---------------------------- | ------------ | ------------- | -------------------- | ------------ | ------------------- |
-| 7           | Morning Rush (Breakfast)     | 564          | 288384.00     | 7.28                 | 16           | 2.84                |
-| 8           | Morning Rush (Breakfast)     | 520          | 276323.00     | 7.21                 | 8            | 1.54                |
-| 9           | Morning Rush (Breakfast)     | 564          | 291448.00     | 7.24                 | 11           | 1.95                |
-| 10          | Morning Rush (Breakfast)     | 582          | 310802.00     | 7.17                 | 8            | 1.37                |
-| 11          | Late Night / Early Morning   | 22           | 22728.00      | 7.55                 | 1            | 4.55                |
-| 12          | Afternoon Lull               | 30           | 30094.40      | 7.28                 | 0            | 0.00                |
-| 13          | Afternoon Lull               | 22           | 28828.00      | 6.90                 | 0            | 0.00                |
-| 14          | Afternoon Lull               | 27           | 21659.00      | 7.20                 | 0            | 0.00                |
-| 15          | Afternoon Lull               | 27           | 29810.00      | 7.52                 | 1            | 3.70                |
-| 16          | Late Night / Early Morning   | 17           | 18202.00      | 6.86                 | 1            | 5.88                |
-| 17          | Evening Rush (Dinner/Snacks) | 167          | 60295.00      | 7.28                 | 6            | 3.59                |
-| 18          | Evening Rush (Dinner/Snacks) | 172          | 61828.00      | 7.48                 | 8            | 4.65                |
-| 19          | Evening Rush (Dinner/Snacks) | 160          | 69256.00      | 7.17                 | 1            | 0.63                |
-| 20          | Evening Rush (Dinner/Snacks) | 169          | 75222.00      | 7.39                 | 3            | 1.78                |
-| 21          | Evening Rush (Dinner/Snacks) | 161          | 68025.00      | 7.01                 | 0            | 0.00                |
+| 7           | Morning Rush (Breakfast)     | 299          | 129235.00     | 7.42                 | 2            | 0.67                |
+| 8           | Morning Rush (Breakfast)     | 464          | 201714.00     | 7.39                 | 3            | 0.65                |
+| 9           | Morning Rush (Breakfast)     | 510          | 216201.00     | 7.35                 | 5            | 0.98                |
+| 10          | Morning Rush (Breakfast)     | 436          | 192912.00     | 7.51                 | 6            | 1.38                |
+| 11          | Late Night / Early Morning   | 231          | 102884.00     | 7.32                 | 0            | 0.00                |
+| 12          | Afternoon Lull               | 237          | 101345.00     | 7.35                 | 3            | 1.27                |
+| 13          | Afternoon Lull               | 257          | 110199.00     | 7.37                 | 2            | 0.78                |
+| 14          | Afternoon Lull               | 224          | 94104.00      | 7.31                 | 3            | 1.34                |
+| 15          | Afternoon Lull               | 229          | 92112.00      | 7.39                 | 3            | 1.31                |
+| 16          | Late Night / Early Morning   | 295          | 124842.00     | 7.35                 | 2            | 0.68                |
+| 17          | Evening Rush (Dinner/Snacks) | 389          | 169066.00     | 7.34                 | 7            | 1.80                |
+| 18          | Evening Rush (Dinner/Snacks) | 484          | 198462.00     | 7.77                 | 19           | 3.93                |
+| 19          | Evening Rush (Dinner/Snacks) | 564          | 232358.00     | 7.80                 | 14           | 2.48                |
+| 20          | Evening Rush (Dinner/Snacks) | 545          | 227650.00     | 7.74                 | 13           | 2.39                |
+| 21          | Evening Rush (Dinner/Snacks) | 384          | 164447.00     | 7.89                 | 15           | 3.91                |
+| 22          | Late Night / Early Morning   | 166          | 68940.00      | 7.40                 | 1            | 0.60                |
 
 ### ⚡ Quick-Commerce 10-Minute SLA & Hourly Rush Analysis
 
@@ -341,11 +361,11 @@ ORDER BY total_deliveries DESC
 
 | city      | total_deliveries | aov    | avg_delivery_time_mins | fastest_delivery_mins | slowest_delivery_mins | on_time_sla_adherence_pct |
 | --------- | ---------------- | ------ | ---------------------- | --------------------- | --------------------- | ------------------------- |
-| Bangalore | 1179             | 493.79 | 7.24                   | 3.50                  | 12.60                 | 98.3                      |
-| Delhi NCR | 753              | 496.82 | 7.21                   | 3.50                  | 11.60                 | 98.0                      |
-| Mumbai    | 591              | 558.24 | 7.25                   | 3.50                  | 10.70                 | 98.6                      |
-| Hyderabad | 419              | 513.03 | 7.28                   | 3.50                  | 10.90                 | 96.9                      |
-| Pune      | 266              | 575.76 | 7.22                   | 3.50                  | 12.70                 | 97.0                      |
+| Bangalore | 2022             | 422.23 | 7.29                   | 3.50                  | 11.70                 | 99.0                      |
+| Delhi NCR | 1417             | 431.26 | 7.57                   | 3.50                  | 11.10                 | 98.3                      |
+| Mumbai    | 1020             | 428.27 | 7.84                   | 4.30                  | 11.40                 | 97.7                      |
+| Hyderabad | 768              | 431.86 | 7.67                   | 3.60                  | 11.70                 | 97.4                      |
+| Pune      | 487              | 396.54 | 7.46                   | 4.00                  | 10.80                 | 97.7                      |
 
 ### 📦 ABC Inventory Classification (Pareto 80/20 Rule)
 
@@ -409,21 +429,31 @@ FROM abc_classification
 ORDER BY sales_rank ASC
 ```
 
-| sales_rank | product_name                                     | category            | units_sold | total_revenue | revenue_share_pct | cumulative_revenue_pct | abc_class                            |
-| ---------- | ------------------------------------------------ | ------------------- | ---------- | ------------- | ----------------- | ---------------------- | ------------------------------------ |
-| 1          | Nutella Hazelnut Cocoa Spread (350 g)            | Snacks              | 132        | 42240.00      | 2.65              | 2.65                   | Class A (Critical Core: 80% Revenue) |
-| 2          | Amul Pure Cow Ghee (500 ml)                      | Dairy & Breakfast   | 112        | 36400.00      | 2.29              | 4.94                   | Class A (Critical Core: 80% Revenue) |
-| 3          | Royal Gala Fresh Apples (1 kg)                   | Fruits & Vegetables | 196        | 31360.00      | 1.97              | 6.91                   | Class A (Critical Core: 80% Revenue) |
-| 4          | Brooke Bond Red Label Strong Tea (500 g)         | Dairy & Breakfast   | 114        | 29640.00      | 1.86              | 8.77                   | Class A (Critical Core: 80% Revenue) |
-| 5          | Imported Crisp Green Apples (500 g)              | Fruits & Vegetables | 238        | 28560.00      | 1.79              | 10.57                  | Class A (Critical Core: 80% Revenue) |
-| 6          | M.A.C Studio Fix Fluid SPF 15 Foundation (30 ml) | Personal Care       | 25         | 24975.00      | 1.57              | 12.14                  | Class A (Critical Core: 80% Revenue) |
-| 7          | Cadbury Bournvita Health Drink (500 g)           | Dairy & Breakfast   | 104        | 24440.00      | 1.54              | 13.67                  | Class A (Critical Core: 80% Revenue) |
-| 8          | Organic Blueberry Cinnamon Flax Cereal (300 g)   | Dairy & Breakfast   | 106        | 23320.00      | 1.47              | 15.14                  | Class A (Critical Core: 80% Revenue) |
-| 9          | Horlicks Classic Malt Nutrition Drink (500 g)    | Dairy & Breakfast   | 92         | 22540.00      | 1.42              | 16.56                  | Class A (Critical Core: 80% Revenue) |
-| 10         | M.A.C Prep + Prime Natural Radiance Base (50 ml) | Personal Care       | 27         | 21573.00      | 1.36              | 17.91                  | Class A (Critical Core: 80% Revenue) |
-| 11         | Kellogg's Choco Krispies Cereal (350 g)          | Dairy & Breakfast   | 122        | 21350.00      | 1.34              | 19.25                  | Class A (Critical Core: 80% Revenue) |
-| 12         | Nutella Hazelnut Cocoa Spread (180 g)            | Dairy & Breakfast   | 107        | 20330.00      | 1.28              | 20.53                  | Class A (Critical Core: 80% Revenue) |
-| 13         | Kellogg's Coco Pops Crunchy Cereal (375 g)       | Dairy & Breakfast   | 105        | 19425.00      | 1.22              | 21.75                  | Class A (Critical Core: 80% Revenue) |
-| 14         | Almond & Nut Butter Spread (200 g)               | Dairy & Breakfast   | 94         | 18706.00      | 1.18              | 22.93                  | Class A (Critical Core: 80% Revenue) |
-| 15         | Fresh Ruby Red Pomegranate (500 g)               | Fruits & Vegetables | 196        | 18620.00      | 1.17              | 24.10                  | Class A (Critical Core: 80% Revenue) |
+| sales_rank | product_name                                        | category            | units_sold | total_revenue | revenue_share_pct | cumulative_revenue_pct | abc_class                            |
+| ---------- | --------------------------------------------------- | ------------------- | ---------- | ------------- | ----------------- | ---------------------- | ------------------------------------ |
+| 1          | Cadbury Bournvita Health Drink (500 g)              | Dairy & Breakfast   | 651        | 152985.00     | 6.64              | 6.64                   | Class A (Critical Core: 80% Revenue) |
+| 2          | Organic Blueberry Cinnamon Flax Cereal (300 g)      | Dairy & Breakfast   | 690        | 151800.00     | 6.59              | 13.23                  | Class A (Critical Core: 80% Revenue) |
+| 3          | Air Wick Automatic Spray Refill (250 ml)            | Household           | 394        | 98500.00      | 4.27              | 17.50                  | Class A (Critical Core: 80% Revenue) |
+| 4          | Aashirvaad Shudh Chakki Atta (5 kg)                 | Grocery             | 392        | 96040.00      | 4.17              | 21.67                  | Class A (Critical Core: 80% Revenue) |
+| 5          | Rey Naturals Pure Cold-Pressed Castor Oil (200 ml)  | Personal Care       | 441        | 78939.00      | 3.43              | 25.10                  | Class A (Critical Core: 80% Revenue) |
+| 6          | Royal Gala Fresh Apples (1 kg)                      | Fruits & Vegetables | 425        | 68000.00      | 2.95              | 28.05                  | Class A (Critical Core: 80% Revenue) |
+| 7          | Odonil Room Air Freshener Spray (240 ml)            | Household           | 377        | 52780.00      | 2.29              | 30.34                  | Class A (Critical Core: 80% Revenue) |
+| 8          | India Gate Basmati Rice (1 kg)                      | Grocery             | 382        | 51570.00      | 2.24              | 32.58                  | Class A (Critical Core: 80% Revenue) |
+| 9          | Air Mist Instant Room Deodorizer (250 ml)           | Household           | 375        | 50625.00      | 2.20              | 34.77                  | Class A (Critical Core: 80% Revenue) |
+| 10         | Fortune Chakki Fresh Atta (5 kg)                    | Grocery             | 185        | 43475.00      | 1.89              | 36.66                  | Class A (Critical Core: 80% Revenue) |
+| 11         | Ceramic Serving & Mixing Bowls (Set of 4)           | Home & Kitchen      | 129        | 38571.00      | 1.67              | 38.34                  | Class A (Critical Core: 80% Revenue) |
+| 12         | Ariel Matic Front Load Detergent Powder (1 kg)      | Household           | 159        | 37365.00      | 1.62              | 39.96                  | Class A (Critical Core: 80% Revenue) |
+| 13         | Colgate Total 12-Hour Protection Toothpaste (120 g) | Personal Care       | 311        | 34210.00      | 1.48              | 41.44                  | Class A (Critical Core: 80% Revenue) |
+| 14         | Attack Concentrated Liquid Laundry Detergent (1 L)  | Household           | 157        | 32970.00      | 1.43              | 42.87                  | Class A (Critical Core: 80% Revenue) |
+| 15         | Pigeon Handy Quick Vegetable Chopper (450 ml)       | Home & Kitchen      | 150        | 29850.00      | 1.30              | 44.17                  | Class A (Critical Core: 80% Revenue) |
+| 16         | Fresh Seedless Black Grapes (500 g)                 | Fruits & Vegetables | 389        | 29175.00      | 1.27              | 45.43                  | Class A (Critical Core: 80% Revenue) |
+| 17         | Johnson & Johnson Band-Aid Washproof (Pack of 20)   | Personal Care       | 627        | 28215.00      | 1.22              | 46.66                  | Class A (Critical Core: 80% Revenue) |
+| 18         | Colgate Strong Teeth Anticavity Toothpaste (150 g)  | Personal Care       | 323        | 27455.00      | 1.19              | 47.85                  | Class A (Critical Core: 80% Revenue) |
+| 19         | Baby Dove Rich Moisture Bath & Skin Care Kit        | Baby Care           | 56         | 26600.00      | 1.15              | 49.01                  | Class A (Critical Core: 80% Revenue) |
+| 20         | Kellogg's Choco Krispies Cereal (350 g)             | Dairy & Breakfast   | 149        | 26075.00      | 1.13              | 50.14                  | Class A (Critical Core: 80% Revenue) |
+| 21         | Godrej aer Pocket Bathroom Fragrance (10 g)         | Household           | 392        | 25480.00      | 1.11              | 51.24                  | Class A (Critical Core: 80% Revenue) |
+| 22         | Waterproof Cotton Kitchen Cooking Apron             | Home & Kitchen      | 167        | 24883.00      | 1.08              | 52.32                  | Class A (Critical Core: 80% Revenue) |
+| 23         | Whole Cardamom Pods (50 g)                          | Grocery             | 171        | 23940.00      | 1.04              | 53.36                  | Class A (Critical Core: 80% Revenue) |
+| 24         | Green Cardamom / Choti Elaichi (50 g)               | Grocery             | 157        | 22765.00      | 0.99              | 54.35                  | Class A (Critical Core: 80% Revenue) |
+| 25         | Amul Cheese Slices (Pack of 10, 200 g)              | Dairy & Breakfast   | 161        | 22540.00      | 0.98              | 55.33                  | Class A (Critical Core: 80% Revenue) |
 

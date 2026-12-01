@@ -10,7 +10,7 @@
 
 ## 1. Overview
 
-This case study documents the SQL analytics pipeline built on top of DailyDrop's PostgreSQL 16 schema (`users`, `products`, `orders`, `order_items`). Rather than using hand-written or toy figures, every table in [`ANALYSIS_RESULTS.md`](./ANALYSIS_RESULTS.md) is regenerated directly from PostgreSQL queries run against a deterministic synthetic dataset (`analytics/generate_demo_data.py`, `seed=20261202`, `@demo.dailydrop.local` marker domain) covering **1,500 synthetic users across 6 uneven monthly cohorts (`2026-06` through `2026-11`)** and **~7,000+ synthetic orders** across 5 Indian metro hubs.
+This case study documents the SQL analytics pipeline built on top of DailyDrop's PostgreSQL 16 schema (`users`, `products`, `orders`, `order_items`). Rather than using hand-written or toy figures, every table in [`ANALYSIS_RESULTS.md`](./ANALYSIS_RESULTS.md) is regenerated directly from PostgreSQL queries run against a deterministic synthetic dataset (`analytics/generate_demo_data.py`, `seed=20261202`, `@demo.dailydrop.local` marker domain) covering **1,500 synthetic users across 6 uneven monthly cohorts (`2026-06` through `2026-11`)** and **6,025 synthetic orders (5,714 delivered, ₹2,426,471.00 cumulative GMV)** across 5 Indian metro hubs.
 
 All metrics, cohort percentages, and top co-purchase pairs are read straight from [`ANALYSIS_RESULTS.md`](./ANALYSIS_RESULTS.md) after running:
 ```bash
@@ -51,11 +51,12 @@ erDiagram
 
 *Exact figures for every query are regenerated into [`ANALYSIS_RESULTS.md`](./ANALYSIS_RESULTS.md); do not treat synthetic outputs as live production metrics.*
 
-- **Cohort Retention Decay:** In the synthetic dataset, cohorts start at 100% in `M0`, decay realistically into the ~30–40% range in `M1` and ~15–25% by `M3`, and right-censor unobserved future months as `-`.
-- **Order Concentration (RFM):** In the synthetic dataset, most users place 1–2 orders while a smaller repeat/VIP tier accounts for a disproportionate share of cumulative GMV, demonstrating `NTILE(5)` percentile scoring.
-- **Market Basket Pairs:** In the synthetic dataset, configured co-purchase bundles produce hundreds of co-occurrences across both within-category and cross-category pairs.
-- **Hourly & City Logistics:** In the synthetic dataset, operating hours (`07:00`–`22:00`) maintain substantial midday volume while peaking during morning (`08:00`–`10:00`) and evening (`18:00`–`20:00`) windows across Bangalore, Delhi NCR, Mumbai, Hyderabad, and Pune.
-- **Pareto Inventory Stratification:** In the synthetic dataset, weighted SKU demand produces a clear Class A / B / C revenue curve under `SUM() OVER`.
+- **Executive Growth Trajectory:** Delivered order volume scales from **411 orders (₹178,956.00 GMV)** in `2026-06` to a peak in **`2026-10` with 1,386 delivered orders (₹585,586.00 GMV)** and **1,242 orders (₹531,834.00 GMV)** in `2026-11`, totaling **5,714 delivered orders** and **₹2,426,471.00 cumulative GMV**.
+- **Cohort Retention Decay:** In the synthetic dataset, cohorts start at 100.0% in `M0`, decay monotonically into **34.7%–36.8%** in `M1`, **25.8%–27.2%** in `M2`, **17.8%–20.6%** in `M3`, **13.8%–15.0%** in `M4`, and **12.2%** in `M5` (`2026-06` cohort), while right-censoring unobserved future months as `-`.
+- **Order Concentration (RFM):** In the synthetic dataset, most users place 1–2 orders while the top **`Champions (VIP)`** segment (led by `555` RFM-cell customers up to **₹13,536.00** total spend across 23 orders) accounts for a disproportionate share of cumulative GMV under `NTILE(5)` percentile scoring.
+- **Market Basket Pairs:** In the synthetic dataset, configured co-purchase bundles produce hundreds of co-occurrences across both cross-category and within-category pairs, led by **232** co-occurrences (`4.06%` support) for *Aashirvaad Iodised Salt + Organic Blueberry Cinnamon Flax Cereal* and **230** (`4.03%`) for *Royal Gala Fresh Apples + Fresh Robusta Bananas*.
+- **Hourly & City Logistics:** Operating hours (`07:00`–`22:00`) stay above 160 delivered orders/hour (minimum **166** at `22:00`, midday `12:00`–`15:00` floor of **224–257**) while peaking during morning (`09:00`: **510** orders) and evening (`19:00`: **564** orders) rush windows across Bangalore (**2,022** deliveries, **99.0%** SLA adherence), Delhi NCR (**1,417**, **98.3%**), Mumbai (**1,020**, **97.7%**), Hyderabad (**768**, **97.4%**), and Pune (**487**, **97.7%**).
+- **Pareto Inventory Stratification:** Weighted SKU demand produces a sharp Class A / B / C curve under `SUM() OVER`, with the top 25 Class A SKUs alone driving **55.33%** of catalog revenue.
 
 ---
 
