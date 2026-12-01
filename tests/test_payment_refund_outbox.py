@@ -99,3 +99,70 @@ def test_refund_required_outbox_event_on_order_creation_failure(client, monkeypa
     assert payload["payment_id"] == rzp_pay_id
     assert payload["user_id"] == user_id
     assert "Insufficient stock" in payload["reason"]
+
+
+def test_verify_payment_honors_snapshot_price_after_admin_price_change(client, monkeypatch):
+    """
+    If an admin changes a product's price between checkout creation and Razorpay verify_payment,
+    verify_payment must honor the pending_orders price snapshot (creating the order at the snapshot
+    price) or enqueue a REFUND_REQUIRED outbox row — never returning a bare 400 with no order and no refund.
+    """
+    monkeypatch.setenv("DEMO_PAYMENTS", "true")
+    _, _, user_id = AuthService.register_user("Snapshot Tester", "snapshot_tester@example.com", "Password@1234")
+
+    with client.session_transaction() as sess:
+        sess["user_id"] = user_id
+        sess["name"] = "Snapshot Tester"
+        sess["email"] = "snapshot_tester@example.com"
+        sess["user_role"] = "customer"
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT product_id, name, price FROM products WHERE stock >= 5 LIMIT 1")
+            prod = cur.fetchone()
+            pid = prod["product_id"] if isinstance(prod, dict) else prod[0]
+            pname = prod["name"] if isinstance(prod, dict) else prod[1]
+            original_price = float(prod["price"] if isinstance(prod, dict) else prod[2])
+
+    rzp_order_id = "order_price_change_101"
+    rzp_pay_id = "pay_price_change_101"
+    demo_sig = f"demo_auto_verified_{rzp_order_id}"
+    snapshot_cart = [{"product_id": pid, "name": pname, "price": original_price, "quantity": 1}]
+    expected_total = original_price if original_price >= 500.0 else original_price + 30.0
+
+    save_pending_order(
+        razorpay_order_id=rzp_order_id,
+        user_id=user_id,
+        full_name="Snapshot Tester",
+        phone_number="9876543210",
+        address="100 Snapshot Lane",
+        products=snapshot_cart,
+        total_amount=expected_total,
+    )
+
+    # Admin raises product price while customer is completing 3DS
+    new_price = original_price + 75.0
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE products SET price = %s WHERE product_id = %s", (new_price, pid))
+
+    res = client.post(
+        "/api/verify-payment",
+        json={
+            "razorpay_order_id": rzp_order_id,
+            "razorpay_payment_id": rzp_pay_id,
+            "razorpay_signature": demo_sig,
+        },
+    )
+
+    assert res.status_code == 200
+    data = res.get_json()
+    assert data["success"] is True
+    order_id = data["order_id"]
+    assert order_id is not None
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT total_amount FROM orders WHERE order_id = %s", (order_id,))
+            order_row = cur.fetchone()
+    assert abs(float(order_row["total_amount"]) - expected_total) < 0.01

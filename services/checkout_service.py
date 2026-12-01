@@ -213,6 +213,37 @@ class CheckoutService:
             logger.error(f"Failed to record REFUND_REQUIRED outbox event for payment {payment_id}: {outbox_err}")
 
     @staticmethod
+    def _validate_snapshot_total(products: Any, pending_total: float) -> Tuple[bool, float]:
+        """
+        Validate that pending_orders carries a complete, internally consistent price snapshot
+        captured at checkout creation (sum(item.price * qty) + delivery_fee == pending_total).
+        """
+        from decimal import Decimal, InvalidOperation
+        from services.catalog_validation_service import DELIVERY_FEE, DELIVERY_THRESHOLD, FREE_FEE
+
+        if not isinstance(products, list) or not products or pending_total <= 0:
+            return False, 0.0
+
+        subtotal = Decimal("0.00")
+        for item in products:
+            if not isinstance(item, dict) or item.get("price") is None:
+                return False, 0.0
+            try:
+                price_dec = CurrencyService.to_decimal(item["price"])
+                qty = int(item.get("quantity", 1))
+            except (ValueError, TypeError, InvalidOperation):
+                return False, 0.0
+            if price_dec <= Decimal("0.00") or qty <= 0:
+                return False, 0.0
+            subtotal += CurrencyService.round_money(price_dec * Decimal(qty))
+
+        fee = FREE_FEE if subtotal >= DELIVERY_THRESHOLD else DELIVERY_FEE
+        snapshot_total = float(CurrencyService.round_money(subtotal + fee))
+        if abs(snapshot_total - float(pending_total)) > 0.01:
+            return False, 0.0
+        return True, snapshot_total
+
+    @staticmethod
     def verify_payment(
         data: Dict[str, Any],
         user_id: Optional[int],
@@ -220,8 +251,8 @@ class CheckoutService:
         idempotency_key: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], int]:
         """
-        Cryptographically verify Razorpay payment signature, validate pending_orders, and persist order.
-        Moved verbatim from blueprints/cart.py::api_verify_payment.
+        Cryptographically verify Razorpay payment signature, honor pending_orders price snapshot,
+        and persist order (or enqueue REFUND_REQUIRED if fulfillment cannot be completed).
         """
         razorpay_order_id = data.get("razorpay_order_id") or data.get("order_id")
         razorpay_payment_id = data.get("razorpay_payment_id") or data.get("payment_id")
@@ -310,7 +341,7 @@ class CheckoutService:
         except Exception as db_err:
             logger.warning(f"Error checking existing order: {db_err}")
 
-        # 5. Require a valid pending order owned by current user
+        # 5. Load pending order owned by current user (payment signature is already verified)
         pending = None
         try:
             pending = get_pending_order(razorpay_order_id)
@@ -320,11 +351,22 @@ class CheckoutService:
         if not pending:
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
+            CheckoutService.record_refund_required_outbox(
+                payment_id=razorpay_payment_id,
+                razorpay_order_id=razorpay_order_id,
+                user_id=user_id,
+                amount=float(data.get("amount", 0.0) or 0.0),
+                reason="No pending order found for verified payment",
+                products=data.get("products", []),
+            )
             return (
                 {
                     "success": False,
+                    "refund_status": "INITIATED",
+                    "payment_id": razorpay_payment_id,
+                    "razorpay_order_id": razorpay_order_id,
                     "error": "Missing pending order",
-                    "message": "No pending order found for this payment transaction. Please restart checkout.",
+                    "message": "No pending order found for this payment transaction. A refund has been requested.",
                 },
                 400,
             )
@@ -353,37 +395,75 @@ class CheckoutService:
         if not products:
             products = data.get("products", [])
 
+        pending_total = float(pending.get("total_amount", 0.0))
+
         if not products:
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
-            return {"success": False, "error": "Empty cart", "message": "Cart cannot be empty"}, 400
-
-        # 6. Authoritative price & total recalculation from database
-        valid, err_msg, subtotal, fee, final_total = PaymentService.calculate_authoritative_total(
-            products, require_catalog=True
-        )
-        if not valid:
-            if idempotency_key:
-                IdempotencyService.release(idempotency_key)
-            return {"success": False, "error": err_msg, "message": err_msg}, 400
-
-        # Ensure authorized pending amount matches authoritative order total
-        pending_total = float(pending.get("total_amount", 0.0))
-        if abs(pending_total - final_total) > 0.01:
-            logger.error(
-                f"Payment verification rejected: pending_orders amount (₹{pending_total:.2f}) "
-                f"does not match authoritative catalog total (₹{final_total:.2f}) for order {razorpay_order_id}"
+            CheckoutService.record_refund_required_outbox(
+                payment_id=razorpay_payment_id,
+                razorpay_order_id=razorpay_order_id,
+                user_id=user_id,
+                amount=pending_total,
+                reason="Pending order cart snapshot is empty",
+                products=[],
             )
-            if idempotency_key:
-                IdempotencyService.release(idempotency_key)
             return (
                 {
                     "success": False,
-                    "error": "Payment amount mismatch",
-                    "message": "Authorized payment amount does not match authoritative order total. Transaction rejected.",
+                    "refund_status": "INITIATED",
+                    "payment_id": razorpay_payment_id,
+                    "razorpay_order_id": razorpay_order_id,
+                    "error": "Empty cart",
+                    "message": "Cart snapshot is empty. A refund has been requested.",
                 },
                 400,
             )
+
+        # 6. Use pending_orders price snapshot taken at checkout creation as the authoritative amount.
+        # If the snapshot is incomplete or inconsistent, verify against catalog and enqueue a refund on mismatch.
+        snapshot_ok, snapshot_total = CheckoutService._validate_snapshot_total(products, pending_total)
+        if snapshot_ok:
+            final_total = snapshot_total
+            use_snapshot_prices = True
+        else:
+            valid, err_msg, _subtotal, _fee, catalog_total = PaymentService.calculate_authoritative_total(
+                products, require_catalog=True
+            )
+            if not valid or abs(pending_total - catalog_total) > 0.01:
+                reason = (
+                    err_msg
+                    if not valid
+                    else f"Pending amount (₹{pending_total:.2f}) does not match authoritative total (₹{catalog_total:.2f})"
+                )
+                logger.error(f"Payment verification rejected for order {razorpay_order_id}: {reason}")
+                if idempotency_key:
+                    IdempotencyService.release(idempotency_key)
+                CheckoutService.record_refund_required_outbox(
+                    payment_id=razorpay_payment_id,
+                    razorpay_order_id=razorpay_order_id,
+                    user_id=user_id,
+                    amount=pending_total,
+                    reason=reason,
+                    products=products,
+                )
+                return (
+                    {
+                        "success": False,
+                        "refund_status": "INITIATED",
+                        "payment_id": razorpay_payment_id,
+                        "razorpay_order_id": razorpay_order_id,
+                        "error": "Payment amount mismatch" if valid else err_msg,
+                        "message": (
+                            "Authorized payment amount does not match authoritative order total. A refund has been requested."
+                            if valid
+                            else f"{err_msg}. A refund has been requested."
+                        ),
+                    },
+                    400,
+                )
+            final_total = catalog_total
+            use_snapshot_prices = False
 
         full_name = pending.get("full_name") or data.get("full_name", "") or session_name
         phone_number = pending.get("phone_number") or data.get("phone_number", "")
@@ -401,6 +481,7 @@ class CheckoutService:
             payment_id=razorpay_payment_id,
             status="Paid",
             city=city,
+            use_snapshot_prices=use_snapshot_prices,
         )
 
         if not success:

@@ -50,6 +50,7 @@ class OrderService:
         payment_id: Optional[str] = None,
         status: str = "Processing",
         city: Optional[str] = None,
+        use_snapshot_prices: bool = False,
     ) -> Tuple[bool, str, Optional[int]]:
         """
         Validate and save a customer order by orchestrating modular domain services:
@@ -134,7 +135,9 @@ class OrderService:
             with get_db_connection() as conn:
                 with conn.cursor() as cursor:
                     # 1. Catalog Validation & Authoritative Pricing
-                    cart_res = CatalogValidationService.validate_and_resolve_cart(cursor, items_list)
+                    cart_res = CatalogValidationService.validate_and_resolve_cart(
+                        cursor, items_list, use_snapshot_prices=use_snapshot_prices
+                    )
                     valid, err, resolved_items, item_quantities, authoritative_total = cart_res[:5]
                     item_stocks = getattr(cart_res, "item_stocks", {})
                     item_names = getattr(cart_res, "item_names", {})
