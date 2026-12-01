@@ -166,6 +166,26 @@ def _build_affinity_bundles(products: List[Dict[str, Any]]) -> List[List[Dict[st
     return bundles
 
 
+def _weighted_sample_without_replacement(
+    rng: random.Random,
+    items: List[Dict[str, Any]],
+    k: int,
+    weight_key: str = "loyalty_mult",
+) -> List[Dict[str, Any]]:
+    """Deterministically sample k items without replacement weighted by item[weight_key]."""
+    if k <= 0:
+        return []
+    if k >= len(items):
+        return list(items)
+    # Efraimidis-Spirakis weighted reservoir key: u^(1/w), keeping the top k largest keys
+    scored = sorted(
+        ((rng.random() ** (1.0 / max(1e-6, float(item[weight_key]))), idx, item) for idx, item in enumerate(items)),
+        key=lambda t: (-t[0], t[1]),
+    )
+    selected_indices = {idx for _, idx, _ in scored[:k]}
+    return [item for idx, item in enumerate(items) if idx in selected_indices]
+
+
 def build_synthetic_dataset(
     products: List[Dict[str, Any]],
     seed: int = DEFAULT_SEED,
@@ -199,6 +219,8 @@ def build_synthetic_dataset(
     user_idx = 0
     for cohort_year, cohort_month, cohort_size in COHORT_SPECS:
         max_offset = _months_between((cohort_year, cohort_month), LAST_OBSERVED_MONTH)
+        cohort_profiles: List[Dict[str, Any]] = []
+
         for _ in range(cohort_size):
             user_idx += 1
             full_name = f"{rng.choice(FIRST_NAMES)} {rng.choice(LAST_NAMES)}"
@@ -232,13 +254,36 @@ def build_synthetic_dataset(
                     "created_at": signup_dt,
                 }
             )
+            cohort_profiles.append(
+                {
+                    "user_key": email,
+                    "full_name": full_name,
+                    "phone_number": phone,
+                    "address": address,
+                    "city": city,
+                    "signup_day": signup_day,
+                    "signup_dt": signup_dt,
+                    "loyalty_mult": loyalty_mult,
+                }
+            )
 
-            # Generate orders across M0..max_offset (strictly right-censored at LAST_OBSERVED_MONTH)
-            for offset in range(0, max_offset + 1):
-                ord_year, ord_month = _add_months((cohort_year, cohort_month), offset)
+        # Survival-based cohort retention across M0..max_offset (strictly monotonic decay, right-censored)
+        active_users = list(cohort_profiles)
+        prev_rate = 1.0
+
+        for offset in range(0, max_offset + 1):
+            ord_year, ord_month = _add_months((cohort_year, cohort_month), offset)
+            if offset > 0:
+                base_ret = RETENTION_BY_OFFSET.get(offset, 0.10)
+                noisy_rate = base_ret + rng.uniform(-0.015, 0.015)
+                target_rate = max(0.0, min(prev_rate - 0.015, noisy_rate))
+                target_count = min(len(active_users), max(0, round(cohort_size * target_rate)))
+                prev_rate = target_count / cohort_size
+                active_users = _weighted_sample_without_replacement(rng, active_users, target_count)
+
+            for uprof in active_users:
+                loyalty_mult = uprof["loyalty_mult"]
                 if offset == 0:
-                    active = True
-                    # M0: occasional users order 1-2x; repeat/VIP users order 2-4x
                     if loyalty_mult < 1.0:
                         n_orders = rng.choices([1, 2], weights=[0.55, 0.45], k=1)[0]
                     elif loyalty_mult < 1.8:
@@ -246,11 +291,6 @@ def build_synthetic_dataset(
                     else:
                         n_orders = rng.choices([3, 4, 5], weights=[0.35, 0.40, 0.25], k=1)[0]
                 else:
-                    base_ret = RETENTION_BY_OFFSET.get(offset, 0.10)
-                    eff_prob = min(0.85, base_ret * loyalty_mult)
-                    active = rng.random() < eff_prob
-                    if not active:
-                        continue
                     if loyalty_mult < 1.0:
                         n_orders = rng.choices([1, 2], weights=[0.60, 0.40], k=1)[0]
                     elif loyalty_mult < 1.8:
@@ -259,10 +299,10 @@ def build_synthetic_dataset(
                         n_orders = rng.choices([3, 4, 5], weights=[0.30, 0.40, 0.30], k=1)[0]
 
                 for ord_i in range(n_orders):
-                    min_day = signup_day if (offset == 0 and ord_i > 0) else (signup_day if offset == 0 else 1)
                     if offset == 0 and ord_i == 0:
-                        order_dt = signup_dt
+                        order_dt = uprof["signup_dt"]
                     else:
+                        min_day = uprof["signup_day"] if offset == 0 else 1
                         d = _pick_day_with_weekend_peak(rng, ord_year, ord_month, min_day=min_day)
                         h = rng.choices(hours, weights=h_weights, k=1)[0]
                         order_dt = datetime(ord_year, ord_month, d, h, rng.randint(0, 59), rng.randint(0, 59))
@@ -305,8 +345,8 @@ def build_synthetic_dataset(
                     delivery_fee = 0.0 if subtotal >= 500.0 else 30.0
                     total_amount = round(subtotal + delivery_fee, 2)
 
-                    # ~5% cancelled (never cancel M0 first order so cohort signup always has a delivered order)
-                    is_cancelled = not (offset == 0 and ord_i == 0) and rng.random() < 0.05
+                    # Keep first order in every active month Delivered so monotonic cohort counts never dip from cancellations
+                    is_cancelled = (ord_i > 0) and rng.random() < 0.085
                     status = "Cancelled" if is_cancelled else "Delivered"
 
                     is_razorpay = rng.random() < 0.68
@@ -314,16 +354,16 @@ def build_synthetic_dataset(
                     payment_id = f"pay_demo_{seed}_{len(orders) + 1:06d}" if is_razorpay else None
 
                     # Delivery duration (97-98% under 10 min SLA; slightly slower in evening peak)
-                    base_dur = city_sla[city] + (0.45 if 18 <= order_dt.hour <= 21 else 0.0)
+                    base_dur = city_sla[uprof["city"]] + (0.45 if 18 <= order_dt.hour <= 21 else 0.0)
                     duration = round(max(3.5, rng.gauss(base_dur, 1.15)), 1)
 
                     orders.append(
                         {
-                            "user_key": email,
-                            "full_name": full_name,
-                            "phone_number": phone,
-                            "address": address,
-                            "city": city,
+                            "user_key": uprof["user_key"],
+                            "full_name": uprof["full_name"],
+                            "phone_number": uprof["phone_number"],
+                            "address": uprof["address"],
+                            "city": uprof["city"],
                             "delivery_duration_minutes": duration,
                             "products_ordered": json.dumps(items_payload),
                             "total_amount": total_amount,

@@ -5,11 +5,12 @@ Tests for analytics/generate_demo_data.py:
 3. Safe reset: --reset removes ONLY @demo.dailydrop.local rows, preserving real/admin accounts.
 """
 
-from collections import Counter
+from collections import Counter, defaultdict
 
 from analytics.generate_demo_data import (
     DEFAULT_SEED,
     DEMO_EMAIL_DOMAIN,
+    RETENTION_BY_OFFSET,
     build_synthetic_dataset,
     generate_and_insert_demo_data,
     reset_demo_data,
@@ -107,3 +108,41 @@ def test_generator_idempotent_and_reset_removes_only_marked_rows():
             assert cur.fetchone()[0] == "real_keep_me@example.com"
             cur.execute("SELECT email FROM users WHERE email = 'admin_dailydrop@gmail.com'")
             assert cur.fetchone() is not None
+
+
+def test_cohort_retention_decays_monotonically_with_bounded_noise():
+    """Delivered active users per cohort must decay monotonically M(n+1) <= M(n) within ~2pp of target."""
+    products = _sample_products()
+    users, orders = build_synthetic_dataset(products, seed=DEFAULT_SEED)
+
+    user_cohort = {u["user_key"]: u["created_at"].strftime("%Y-%m") for u in users}
+    cohort_sizes = Counter(user_cohort.values())
+    active_by_cohort_offset = defaultdict(set)
+
+    for order in orders:
+        if order["status"] != "Delivered":
+            continue
+        cohort_ym = user_cohort[order["user_key"]]
+        cy, cm = map(int, cohort_ym.split("-"))
+        oy, om = order["order_date"].year, order["order_date"].month
+        offset = (oy - cy) * 12 + (om - cm)
+        assert offset >= 0
+        active_by_cohort_offset[(cohort_ym, offset)].add(order["user_key"])
+
+    last_ym = (2026, 11)
+    for cohort_ym, size in sorted(cohort_sizes.items()):
+        cy, cm = map(int, cohort_ym.split("-"))
+        max_offset = (last_ym[0] - cy) * 12 + (last_ym[1] - cm)
+        prev_active = size
+        assert len(active_by_cohort_offset[(cohort_ym, 0)]) == size
+        for offset in range(1, max_offset + 1):
+            curr_active = len(active_by_cohort_offset[(cohort_ym, offset)])
+            assert curr_active <= prev_active, (
+                f"Non-monotonic retention for {cohort_ym} at M{offset}: {curr_active} > {prev_active}"
+            )
+            rate = curr_active / size
+            target = RETENTION_BY_OFFSET[offset]
+            assert abs(rate - target) <= 0.025, (
+                f"Retention noise too large for {cohort_ym} M{offset}: {rate:.3f} vs {target:.3f}"
+            )
+            prev_active = curr_active
