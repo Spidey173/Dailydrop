@@ -187,30 +187,88 @@ class CheckoutService:
         amount: float,
         reason: str,
         products: Any,
-    ) -> None:
+        cursor: Any = None,
+    ) -> str:
         """
         Atomically record a REFUND_REQUIRED event in the outbox so financial reconciliation
         can process the refund reliably when order persistence fails post-payment.
+
+        Uses the caller's transaction cursor when supplied, or commits in a dedicated
+        transaction whose failure propagates so callers never falsely report INITIATED.
         """
+        payload = {
+            "payment_id": payment_id,
+            "razorpay_order_id": razorpay_order_id,
+            "user_id": user_id,
+            "amount": amount,
+            "reason": reason,
+            "products": products,
+        }
         try:
+            if cursor is not None:
+                return OutboxService.record_event(
+                    cursor=cursor,
+                    event_type="REFUND_REQUIRED",
+                    aggregate_type="payment",
+                    aggregate_id=payment_id,
+                    payload=payload,
+                )
             with get_db_connection() as conn:
-                with conn.cursor() as cursor:
-                    OutboxService.record_event(
-                        cursor=cursor,
+                with conn.cursor() as tx_cursor:
+                    return OutboxService.record_event(
+                        cursor=tx_cursor,
                         event_type="REFUND_REQUIRED",
                         aggregate_type="payment",
                         aggregate_id=payment_id,
-                        payload={
-                            "payment_id": payment_id,
-                            "razorpay_order_id": razorpay_order_id,
-                            "user_id": user_id,
-                            "amount": amount,
-                            "reason": reason,
-                            "products": products,
-                        },
+                        payload=payload,
                     )
         except Exception as outbox_err:
-            logger.error(f"Failed to record REFUND_REQUIRED outbox event for payment {payment_id}: {outbox_err}")
+            logger.error(
+                f"CRITICAL: Failed to persist REFUND_REQUIRED outbox event for Razorpay payment {payment_id} "
+                f"(order {razorpay_order_id}): {outbox_err}"
+            )
+            raise
+
+    @staticmethod
+    def _record_refund_or_500(
+        payment_id: str,
+        razorpay_order_id: str,
+        user_id: int,
+        amount: float,
+        reason: str,
+        products: Any,
+        success_payload: Dict[str, Any],
+        success_status: int,
+    ) -> Tuple[Dict[str, Any], int]:
+        """
+        Commit a REFUND_REQUIRED outbox row before returning a refund-initiated response.
+        If the outbox write fails, never claim INITIATED; return HTTP 500 instead.
+        """
+        try:
+            CheckoutService.record_refund_required_outbox(
+                payment_id=payment_id,
+                razorpay_order_id=razorpay_order_id,
+                user_id=user_id,
+                amount=amount,
+                reason=reason,
+                products=products,
+            )
+        except Exception:
+            return (
+                {
+                    "success": False,
+                    "refund_status": "FAILED",
+                    "payment_id": payment_id,
+                    "razorpay_order_id": razorpay_order_id,
+                    "error": "Refund outbox persistence failed",
+                    "message": (
+                        "Payment was captured but the order could not be fulfilled and automated refund "
+                        "scheduling failed. Please contact support with your payment ID."
+                    ),
+                },
+                500,
+            )
+        return success_payload, success_status
 
     @staticmethod
     def _validate_snapshot_total(products: Any, pending_total: float) -> Tuple[bool, float]:
@@ -351,16 +409,14 @@ class CheckoutService:
         if not pending:
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
-            CheckoutService.record_refund_required_outbox(
+            return CheckoutService._record_refund_or_500(
                 payment_id=razorpay_payment_id,
                 razorpay_order_id=razorpay_order_id,
                 user_id=user_id,
                 amount=float(data.get("amount", 0.0) or 0.0),
                 reason="No pending order found for verified payment",
                 products=data.get("products", []),
-            )
-            return (
-                {
+                success_payload={
                     "success": False,
                     "refund_status": "INITIATED",
                     "payment_id": razorpay_payment_id,
@@ -368,7 +424,7 @@ class CheckoutService:
                     "error": "Missing pending order",
                     "message": "No pending order found for this payment transaction. A refund has been requested.",
                 },
-                400,
+                success_status=400,
             )
 
         pending_user_id = pending.get("user_id")
@@ -400,16 +456,14 @@ class CheckoutService:
         if not products:
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
-            CheckoutService.record_refund_required_outbox(
+            return CheckoutService._record_refund_or_500(
                 payment_id=razorpay_payment_id,
                 razorpay_order_id=razorpay_order_id,
                 user_id=user_id,
                 amount=pending_total,
                 reason="Pending order cart snapshot is empty",
                 products=[],
-            )
-            return (
-                {
+                success_payload={
                     "success": False,
                     "refund_status": "INITIATED",
                     "payment_id": razorpay_payment_id,
@@ -417,7 +471,7 @@ class CheckoutService:
                     "error": "Empty cart",
                     "message": "Cart snapshot is empty. A refund has been requested.",
                 },
-                400,
+                success_status=400,
             )
 
         # 6. Use pending_orders price snapshot taken at checkout creation as the authoritative amount.
@@ -439,16 +493,14 @@ class CheckoutService:
                 logger.error(f"Payment verification rejected for order {razorpay_order_id}: {reason}")
                 if idempotency_key:
                     IdempotencyService.release(idempotency_key)
-                CheckoutService.record_refund_required_outbox(
+                return CheckoutService._record_refund_or_500(
                     payment_id=razorpay_payment_id,
                     razorpay_order_id=razorpay_order_id,
                     user_id=user_id,
                     amount=pending_total,
                     reason=reason,
                     products=products,
-                )
-                return (
-                    {
+                    success_payload={
                         "success": False,
                         "refund_status": "INITIATED",
                         "payment_id": razorpay_payment_id,
@@ -460,7 +512,7 @@ class CheckoutService:
                             else f"{err_msg}. A refund has been requested."
                         ),
                     },
-                    400,
+                    success_status=400,
                 )
             final_total = catalog_total
             use_snapshot_prices = False
@@ -488,17 +540,14 @@ class CheckoutService:
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
 
-            CheckoutService.record_refund_required_outbox(
+            return CheckoutService._record_refund_or_500(
                 payment_id=razorpay_payment_id,
                 razorpay_order_id=razorpay_order_id,
                 user_id=user_id,
                 amount=final_total,
                 reason=message or "Post-payment order persistence failed",
                 products=products,
-            )
-
-            return (
-                {
+                success_payload={
                     "success": False,
                     "refund_status": "INITIATED",
                     "payment_id": razorpay_payment_id,
@@ -506,7 +555,7 @@ class CheckoutService:
                     "error": message,
                     "message": f"Payment captured, but order could not be fulfilled: {message}. An automated full refund has been requested.",
                 },
-                422,
+                success_status=422,
             )
 
         try:
@@ -611,14 +660,22 @@ class CheckoutService:
                             )
                             return {"status": "order_recovered", "order_id": rec_order_id}, 200
                         else:
-                            CheckoutService.record_refund_required_outbox(
-                                payment_id=rzp_payment_id or rzp_order_id,
-                                razorpay_order_id=rzp_order_id,
-                                user_id=u_id,
-                                amount=float(pending.get("total_amount", 0.0)),
-                                reason=rec_msg or "Webhook order creation failed",
-                                products=pending.get("products_data"),
-                            )
+                            try:
+                                CheckoutService.record_refund_required_outbox(
+                                    payment_id=rzp_payment_id or rzp_order_id,
+                                    razorpay_order_id=rzp_order_id,
+                                    user_id=u_id,
+                                    amount=float(pending.get("total_amount", 0.0)),
+                                    reason=rec_msg or "Webhook order creation failed",
+                                    products=pending.get("products_data"),
+                                )
+                            except Exception:
+                                return {
+                                    "status": "recovery_failed",
+                                    "refund_status": "FAILED",
+                                    "payment_id": rzp_payment_id or rzp_order_id,
+                                    "error": "Order recovery and refund outbox persistence both failed",
+                                }, 500
                             logger.error(
                                 f"Webhook: Failed to recover order from pending: {rec_msg}. Recorded REFUND_REQUIRED event."
                             )

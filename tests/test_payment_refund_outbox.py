@@ -166,3 +166,65 @@ def test_verify_payment_honors_snapshot_price_after_admin_price_change(client, m
             cur.execute("SELECT total_amount FROM orders WHERE order_id = %s", (order_id,))
             order_row = cur.fetchone()
     assert abs(float(order_row["total_amount"]) - expected_total) < 0.01
+
+
+def test_refund_outbox_db_failure_returns_500_without_initiated(client, monkeypatch, caplog):
+    """
+    If persisting the REFUND_REQUIRED outbox row fails (e.g. DB error), verify_payment must
+    return HTTP 500, log the Razorpay payment_id at ERROR level, and never return refund_status='INITIATED'.
+    """
+    import logging
+
+    monkeypatch.setenv("DEMO_PAYMENTS", "true")
+    _, _, user_id = AuthService.register_user("Outbox Fail Tester", "outbox_fail@example.com", "Password@1234")
+
+    with client.session_transaction() as sess:
+        sess["user_id"] = user_id
+        sess["name"] = "Outbox Fail Tester"
+        sess["email"] = "outbox_fail@example.com"
+        sess["user_role"] = "customer"
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT product_id, name, price FROM products LIMIT 1")
+            prod = cur.fetchone()
+            pid = prod["product_id"] if isinstance(prod, dict) else prod[0]
+            pname = prod["name"] if isinstance(prod, dict) else prod[1]
+            price = float(prod["price"] if isinstance(prod, dict) else prod[2])
+
+    rzp_order_id = "order_outbox_fail_500"
+    rzp_pay_id = "pay_outbox_fail_500"
+    demo_sig = f"demo_auto_verified_{rzp_order_id}"
+    cart = [{"product_id": pid, "name": pname, "price": price, "quantity": 1}]
+    total = price if price >= 500.0 else price + 30.0
+
+    save_pending_order(
+        razorpay_order_id=rzp_order_id,
+        user_id=user_id,
+        full_name="Outbox Fail Tester",
+        phone_number="9876543210",
+        address="500 Error Blvd",
+        products=cart,
+        total_amount=total,
+    )
+
+    with caplog.at_level(logging.ERROR, logger="services.checkout_service"):
+        with (
+            patch("services.order_service.OrderService.create_order", return_value=(False, "Insufficient stock", None)),
+            patch("services.outbox_service.OutboxService.record_event", side_effect=RuntimeError("DB connection lost")),
+        ):
+            res = client.post(
+                "/api/verify-payment",
+                json={
+                    "razorpay_order_id": rzp_order_id,
+                    "razorpay_payment_id": rzp_pay_id,
+                    "razorpay_signature": demo_sig,
+                },
+            )
+
+    assert res.status_code == 500
+    data = res.get_json()
+    assert data["success"] is False
+    assert data.get("refund_status") != "INITIATED"
+    assert "INITIATED" not in json.dumps(data)
+    assert rzp_pay_id in caplog.text
