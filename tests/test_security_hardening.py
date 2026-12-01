@@ -321,6 +321,8 @@ def test_security_headers_present_and_hsts_gated():
         csp = res.headers.get("Content-Security-Policy", "")
         assert "default-src 'self'" in csp
         assert "https://checkout.razorpay.com" in csp
+        for old_cdn in ("cdn.jsdelivr.net", "cdnjs.cloudflare.com", "fonts.googleapis.com", "fonts.gstatic.com"):
+            assert old_cdn not in csp, f"Unexpected CDN host {old_cdn} in CSP: {csp}"
         assert "Strict-Transport-Security" not in res.headers
 
     # Simulate production mode (neither debug nor testing)
@@ -485,3 +487,44 @@ def test_signature_mismatch_log_does_not_contain_signatures(caplog):
     finally:
         Config.RAZORPAY_KEY_SECRET = orig_secret
         Config.RAZORPAY_WEBHOOK_SECRET = orig_webhook_secret
+
+
+def test_no_external_cdn_asset_urls_in_templates_or_js():
+    """Verify templates/ and static/js/ load no external http(s):// assets other than Razorpay checkout."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    url_pattern = re.compile(r"https?://[^\s'\"<>)]+")
+    allowed_prefixes = (
+        "https://checkout.razorpay.com/",
+        "http://www.w3.org/2000/svg",
+    )
+    ignored_nav_prefixes = (
+        "https://wa.me/",
+        "https://www.dailydrop.com",
+    )
+
+    violations = []
+    for folder in (root / "templates", root / "static" / "js"):
+        for path in sorted(folder.rglob("*")):
+            if not path.is_file() or path.suffix not in {".html", ".js"}:
+                continue
+            rel = path.relative_to(root)
+            for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+                for match in url_pattern.findall(line):
+                    if match.startswith(allowed_prefixes):
+                        continue
+                    if match.startswith(ignored_nav_prefixes) and "<a " in line:
+                        continue
+                    violations.append(f"{rel}:{lineno}: {match}")
+
+    assert not violations, "Disallowed external asset URLs found:\n" + "\n".join(violations)
+
+    # Also verify script-src only allows checkout.razorpay.com externally
+    app = create_app("testing")
+    with app.test_client() as client:
+        csp = client.get("/healthz").headers.get("Content-Security-Policy", "")
+    script_src = next((p.strip() for p in csp.split(";") if p.strip().startswith("script-src ")), "")
+    external_script_hosts = [tok for tok in script_src.split()[1:] if tok.startswith(("http://", "https://"))]
+    assert external_script_hosts == ["https://checkout.razorpay.com"]

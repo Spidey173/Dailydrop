@@ -23,14 +23,14 @@ function ensureChartJS(callback) {
   }
   isChartJSLoading = true;
   const script = document.createElement('script');
-  script.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
+  script.src = '/static/vendor/chartjs/chart.umd.min.js';
   script.onload = () => {
     isChartJSLoading = false;
     if (callback) callback();
   };
   script.onerror = () => {
     isChartJSLoading = false;
-    console.warn('Chart.js CDN unavailable; visual metric bars active as graphical explanation.');
+    console.warn('Chart.js vendor bundle unavailable; visual metric bars active as graphical explanation.');
   };
   document.head.appendChild(script);
 }
