@@ -15,7 +15,7 @@ seed:
 	$(PYTHON) seed.py
 
 test:
-	$(PYTHON) -m pytest -v --cov --cov-report=term-missing --cov-fail-under=60
+	$(PYTHON) -m pytest -v --cov --cov-report=term-missing --cov-fail-under=67
 
 lint:
 	ruff check .

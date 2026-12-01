@@ -41,4 +41,4 @@ jobs:
 
       - name: Run Test Suite (Real PostgreSQL 16 & Redis 7 via Testcontainers)
         run: |
-          pytest -v --color=yes --cov --cov-report=term-missing --cov-fail-under=60
+          pytest -v --color=yes --cov --cov-report=term-missing --cov-fail-under=67
