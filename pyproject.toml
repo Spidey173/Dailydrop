@@ -36,3 +36,7 @@ target-version = ["py311"]
 extend-exclude = '''
 /(venv|\.venv|dailydrop16)/
 '''
+
+[tool.coverage.run]
+source = ["app", "core", "blueprints", "services", "repositories", "migrations"]
+omit = ["tests/*", "venv/*", ".venv/*"]

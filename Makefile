@@ -1,4 +1,4 @@
-.PHONY: run worker migrate seed test lint format
+.PHONY: run worker migrate seed test lint format audit ci
 
 PYTHON ?= python3
 
@@ -15,11 +15,17 @@ seed:
 	$(PYTHON) seed.py
 
 test:
-	pytest -v
+	$(PYTHON) -m pytest -v --cov --cov-report=term-missing --cov-fail-under=60
 
 lint:
 	ruff check .
+	black --check .
+
+audit:
+	pip-audit -r requirements.txt
 
 format:
 	black .
 	ruff check --fix .
+
+ci: lint audit test
