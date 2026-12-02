@@ -422,6 +422,47 @@ def test_login_rate_limit_triggers(monkeypatch):
         limiter.enabled = orig_enabled
 
 
+def test_checkout_endpoints_rate_limit_triggers(monkeypatch):
+    """F9: Verify /api/create-order, /api/verify-payment, and /place_order return 429 after 10 requests/min."""
+    from core.extensions import limiter
+    from services.checkout_service import CheckoutService
+
+    monkeypatch.setattr(CheckoutService, "create_payment_order", staticmethod(lambda **kw: ({"success": False}, 400)))
+    monkeypatch.setattr(CheckoutService, "verify_payment", staticmethod(lambda **kw: ({"success": False}, 400)))
+    monkeypatch.setattr(CheckoutService, "place_cod_order", staticmethod(lambda **kw: ({"success": False}, 400)))
+
+    orig_storage_uri = limiter._storage_uri
+    orig_enabled = limiter.enabled
+    app = create_app("testing")
+    app.config["WTF_CSRF_ENABLED"] = False
+    app.config["RATELIMIT_ENABLED"] = True
+    app.config["RATELIMIT_STORAGE_URI"] = "memory://"
+    limiter._storage_uri = "memory://"
+    limiter.enabled = True
+    limiter.init_app(app)
+    limiter.reset()
+
+    try:
+        with app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user_id"] = 2
+                sess["name"] = "Rate Limit Tester"
+                sess["email"] = "ratelimit@example.com"
+                sess["user_role"] = "customer"
+
+            for endpoint in ("/api/create-order", "/api/verify-payment", "/place_order"):
+                limiter.reset()
+                statuses = [client.post(endpoint, json={}).status_code for _ in range(11)]
+                assert 429 in statuses, f"Expected 429 on {endpoint}, got {statuses}"
+    finally:
+        try:
+            limiter.reset()
+        except Exception:
+            pass
+        limiter._storage_uri = orig_storage_uri
+        limiter.enabled = orig_enabled
+
+
 def test_short_and_weak_passwords_rejected():
     """Verify passwords shorter than 8 chars or missing a letter/digit are rejected."""
     from core.utils import validate_user_input
