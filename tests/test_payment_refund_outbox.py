@@ -398,3 +398,242 @@ def test_webhook_replay_yields_single_refund_row(client, monkeypatch):
             rows = cur.fetchall()
 
     assert len(rows) == 1
+
+
+def _signed_webhook_post(client, secret: str, event: dict):
+    import hashlib
+    import hmac
+
+    raw_body = json.dumps(event).encode("utf-8")
+    sig = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    return client.post(
+        "/api/razorpay-webhook",
+        data=raw_body,
+        content_type="application/json",
+        headers={"X-Razorpay-Signature": sig},
+    )
+
+
+def test_webhook_no_pending_order_enqueues_refund_and_replay_is_idempotent(client, monkeypatch):
+    """F5: payment.captured with no pending order enqueues REFUND_REQUIRED (paise->rupees) and replay yields 1 row."""
+    from core.config import Config
+
+    secret = "wh_secret_f5_no_pending"
+    monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", secret)
+
+    pay_id = "pay_f5_no_pending_001"
+    order_id = "order_f5_no_pending_001"
+    event = {
+        "event": "payment.captured",
+        "payload": {"payment": {"entity": {"id": pay_id, "order_id": order_id, "amount": 24550}}},
+    }
+
+    res1 = _signed_webhook_post(client, secret, event)
+    res2 = _signed_webhook_post(client, secret, event)
+
+    assert res1.status_code == 200
+    assert res1.get_json()["refund_required"] is True
+    assert res2.status_code == 200
+    assert res2.get_json()["refund_required"] is True
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "SELECT * FROM outbox_events WHERE event_type = 'REFUND_REQUIRED' AND aggregate_id = %s",
+                (pay_id,),
+            )
+            rows = cur.fetchall()
+
+    assert len(rows) == 1
+    payload = json.loads(rows[0]["payload"]) if isinstance(rows[0]["payload"], str) else rows[0]["payload"]
+    assert payload["payment_id"] == pay_id
+    assert abs(float(payload["amount"]) - 245.50) < 0.01
+
+
+def test_webhook_missing_order_id_enqueues_refund(client, monkeypatch):
+    """F5: payment.captured missing rzp_order_id enqueues REFUND_REQUIRED using gateway payload amount."""
+    from core.config import Config
+
+    secret = "wh_secret_f5_no_order_id"
+    monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", secret)
+
+    pay_id = "pay_f5_missing_ord_002"
+    event = {
+        "event": "payment.captured",
+        "payload": {"payment": {"entity": {"id": pay_id, "amount": 19900}}},
+    }
+
+    res = _signed_webhook_post(client, secret, event)
+    assert res.status_code == 200
+    assert res.get_json()["refund_required"] is True
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "SELECT * FROM outbox_events WHERE event_type = 'REFUND_REQUIRED' AND aggregate_id = %s",
+                (pay_id,),
+            )
+            rows = cur.fetchall()
+
+    assert len(rows) == 1
+    payload = json.loads(rows[0]["payload"]) if isinstance(rows[0]["payload"], str) else rows[0]["payload"]
+    assert payload["payment_id"] == pay_id
+    assert abs(float(payload["amount"]) - 199.00) < 0.01
+
+
+def test_webhook_invalid_pending_items_enqueues_refund(client, monkeypatch):
+    """F5: pending order with empty/invalid items enqueues REFUND_REQUIRED instead of returning bare acknowledged."""
+    from core.config import Config
+
+    secret = "wh_secret_f5_bad_items"
+    monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", secret)
+
+    _, _, user_id = AuthService.register_user("Bad Items WH", "wh_bad_items@example.com", "Password@1234")
+    order_id = "order_f5_bad_items_003"
+    pay_id = "pay_f5_bad_items_003"
+
+    save_pending_order(
+        razorpay_order_id=order_id,
+        user_id=user_id,
+        full_name="Bad Items WH",
+        phone_number="9876543210",
+        address="100 Bad Items St",
+        products=[],
+        total_amount=120.0,
+    )
+
+    event = {
+        "event": "order.paid",
+        "payload": {"payment": {"entity": {"id": pay_id, "order_id": order_id, "amount": 12000}}},
+    }
+    res = _signed_webhook_post(client, secret, event)
+    assert res.status_code == 200
+    assert res.get_json()["refund_required"] is True
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "SELECT * FROM outbox_events WHERE event_type = 'REFUND_REQUIRED' AND aggregate_id = %s",
+                (pay_id,),
+            )
+            rows = cur.fetchall()
+
+    assert len(rows) == 1
+    payload = json.loads(rows[0]["payload"]) if isinstance(rows[0]["payload"], str) else rows[0]["payload"]
+    assert abs(float(payload["amount"]) - 120.00) < 0.01
+
+
+def test_webhook_refund_db_failure_returns_500_for_retry(client, monkeypatch):
+    """F5: if persisting REFUND_REQUIRED fails in webhook, return HTTP 500 so Razorpay retries."""
+    from core.config import Config
+
+    secret = "wh_secret_f5_db_fail"
+    monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", secret)
+
+    event = {
+        "event": "payment.captured",
+        "payload": {
+            "payment": {"entity": {"id": "pay_f5_dbfail_004", "order_id": "order_f5_dbfail_004", "amount": 5000}}
+        },
+    }
+    with patch("services.outbox_service.OutboxService.record_event", side_effect=RuntimeError("DB down")):
+        res = _signed_webhook_post(client, secret, event)
+
+    assert res.status_code == 500
+    assert res.get_json()["refund_status"] == "FAILED"
+
+
+def test_webhook_recovery_uses_snapshot_prices(client, monkeypatch):
+    """F5: webhook order recovery passes use_snapshot_prices=True when pending snapshot is valid."""
+    from core.config import Config
+
+    secret = "wh_secret_f5_snapshot"
+    monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", secret)
+
+    _, _, user_id = AuthService.register_user("WH Snapshot", "wh_snapshot@example.com", "Password@1234")
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT product_id, name, price FROM products WHERE stock >= 5 LIMIT 1")
+            prod = cur.fetchone()
+            pid = prod["product_id"] if isinstance(prod, dict) else prod[0]
+            pname = prod["name"] if isinstance(prod, dict) else prod[1]
+            orig_price = float(prod["price"] if isinstance(prod, dict) else prod[2])
+
+    order_id = "order_f5_snap_005"
+    pay_id = "pay_f5_snap_005"
+    expected_total = orig_price if orig_price >= 500.0 else orig_price + 30.0
+    save_pending_order(
+        razorpay_order_id=order_id,
+        user_id=user_id,
+        full_name="WH Snapshot",
+        phone_number="9876543210",
+        address="200 Snapshot Rd",
+        products=[{"product_id": pid, "name": pname, "price": orig_price, "quantity": 1}],
+        total_amount=expected_total,
+    )
+
+    # Admin raises catalog price before webhook arrives
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE products SET price = %s WHERE product_id = %s", (orig_price + 50.0, pid))
+
+    event = {
+        "event": "payment.captured",
+        "payload": {
+            "payment": {"entity": {"id": pay_id, "order_id": order_id, "amount": int(round(expected_total * 100))}}
+        },
+    }
+    res = _signed_webhook_post(client, secret, event)
+    assert res.status_code == 200
+    assert res.get_json()["status"] == "order_recovered"
+    recovered_order_id = res.get_json()["order_id"]
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT total_amount FROM orders WHERE order_id = %s", (recovered_order_id,))
+            row = cur.fetchone()
+    assert abs(float(row["total_amount"]) - expected_total) < 0.01
+
+
+def test_verify_payment_null_pending_user_id_enqueues_refund(client, monkeypatch):
+    """F5: verify_payment when pending_orders.user_id is None enqueues REFUND_REQUIRED instead of bare 403."""
+    monkeypatch.setenv("DEMO_PAYMENTS", "true")
+    _, _, user_id = AuthService.register_user("Null Owner", "null_owner@example.com", "Password@1234")
+
+    with client.session_transaction() as sess:
+        sess["user_id"] = user_id
+        sess["name"] = "Null Owner"
+        sess["email"] = "null_owner@example.com"
+        sess["user_role"] = "customer"
+
+    order_id = "order_f5_null_uid_006"
+    pay_id = "pay_f5_null_uid_006"
+    demo_sig = f"demo_auto_verified_{order_id}"
+
+    save_pending_order(
+        razorpay_order_id=order_id,
+        user_id=None,
+        full_name="Orphaned User",
+        phone_number="9876543210",
+        address="300 Orphan St",
+        products=[{"product_id": 1, "name": "Item", "price": 100.0, "quantity": 1}],
+        total_amount=130.0,
+    )
+
+    res = client.post(
+        "/api/verify-payment",
+        json={"razorpay_order_id": order_id, "razorpay_payment_id": pay_id, "razorpay_signature": demo_sig},
+    )
+    assert res.status_code == 403
+    data = res.get_json()
+    assert data["success"] is False
+    assert data["refund_status"] == "INITIATED"
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "SELECT * FROM outbox_events WHERE event_type = 'REFUND_REQUIRED' AND aggregate_id = %s",
+                (pay_id,),
+            )
+            rows = cur.fetchall()
+    assert len(rows) == 1

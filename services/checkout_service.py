@@ -206,7 +206,7 @@ class CheckoutService:
     def _record_refund_or_500(
         payment_id: str,
         razorpay_order_id: str,
-        user_id: int,
+        user_id: Optional[int],
         amount: float,
         reason: str,
         products: Any,
@@ -405,7 +405,28 @@ class CheckoutService:
             )
 
         pending_user_id = pending.get("user_id")
-        if not pending_user_id or str(pending_user_id) != str(user_id):
+        if not pending_user_id:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return CheckoutService._record_refund_or_500(
+                payment_id=razorpay_payment_id,
+                razorpay_order_id=razorpay_order_id,
+                user_id=user_id,
+                amount=float(pending.get("total_amount", 0.0)),
+                reason="Pending order has no associated user_id",
+                products=pending.get("products_data", []),
+                success_payload={
+                    "success": False,
+                    "refund_status": "INITIATED",
+                    "payment_id": razorpay_payment_id,
+                    "razorpay_order_id": razorpay_order_id,
+                    "error": "Forbidden",
+                    "message": "Unauthorized: Payment order has no valid owner. A refund has been requested.",
+                },
+                success_status=403,
+            )
+
+        if str(pending_user_id) != str(user_id):
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
             return (
@@ -580,13 +601,22 @@ class CheckoutService:
 
         if event_type in ["payment.captured", "order.paid"]:
             payment_entity = event_payload.get("payload", {}).get("payment", {}).get("entity", {})
+            order_entity = event_payload.get("payload", {}).get("order", {}).get("entity", {})
             rzp_payment_id = payment_entity.get("id")
-            rzp_order_id = payment_entity.get("order_id") or event_payload.get("payload", {}).get("order", {}).get(
-                "entity", {}
-            ).get("id")
+            rzp_order_id = payment_entity.get("order_id") or order_entity.get("id")
 
             if not rzp_order_id and not rzp_payment_id:
                 return {"status": "ignored", "message": "No payment or order ID present in webhook event"}, 200
+
+            raw_paise = payment_entity.get("amount")
+            if raw_paise is None:
+                raw_paise = order_entity.get("amount") or order_entity.get("amount_paid")
+            try:
+                gateway_amount = float(CurrencyService.from_paise(int(raw_paise))) if raw_paise is not None else 0.0
+            except (ValueError, TypeError):
+                gateway_amount = 0.0
+
+            refund_payment_id = str(rzp_payment_id or rzp_order_id)
 
             # 1. Idempotency Check: check if order already recorded
             try:
@@ -603,61 +633,116 @@ class CheckoutService:
             except Exception as q_err:
                 logger.error(f"Webhook error querying existing orders: {q_err}")
 
-            # 2. Client Disconnect Recovery: order was not yet placed by client browser
-            if rzp_order_id:
-                pending = get_pending_order(rzp_order_id)
-                if pending:
-                    u_id = pending.get("user_id")
-                    f_name = pending.get("full_name", "Customer")
-                    p_phone = pending.get("phone_number", "")
-                    p_addr = pending.get("address", "")
-                    p_raw = pending.get("products_data", "[]")
-                    p_tot = float(pending.get("total_amount", 0.0))
+            def _enqueue_webhook_refund(
+                *,
+                reason: str,
+                user_id: Optional[int] = None,
+                amount: float = gateway_amount,
+                products: Any = None,
+                order_ref: str = "",
+            ) -> Tuple[Dict[str, Any], int]:
+                try:
+                    CheckoutService.record_refund_required_outbox(
+                        payment_id=refund_payment_id,
+                        razorpay_order_id=order_ref,
+                        user_id=user_id,
+                        amount=amount,
+                        reason=reason,
+                        products=products if products is not None else [],
+                    )
+                except Exception:
+                    return (
+                        {
+                            "status": "refund_persistence_failed",
+                            "refund_status": "FAILED",
+                            "payment_id": refund_payment_id,
+                            "error": "Refund outbox persistence failed",
+                        },
+                        500,
+                    )
+                logger.warning(
+                    f"Webhook: Enqueued REFUND_REQUIRED for payment {refund_payment_id} "
+                    f"(order {order_ref or 'missing'}): {reason}"
+                )
+                return (
+                    {
+                        "status": "refund_queued",
+                        "refund_status": "INITIATED",
+                        "refund_required": True,
+                        "payment_id": refund_payment_id,
+                        "reason": reason,
+                    },
+                    200,
+                )
 
-                    try:
-                        p_items = json.loads(p_raw) if isinstance(p_raw, str) else p_raw
-                    except Exception:
-                        p_items = []
+            # 2. Missing razorpay_order_id -> cannot match pending order; enqueue refund
+            if not rzp_order_id:
+                return _enqueue_webhook_refund(
+                    reason="Webhook payment captured without razorpay_order_id",
+                    order_ref="",
+                )
 
-                    if u_id and p_items and p_tot > 0:
-                        rec_success, rec_msg, rec_order_id = OrderService.create_order(
-                            user_id=u_id,
-                            full_name=f_name,
-                            phone_number=p_phone,
-                            address=p_addr,
-                            products=p_items,
-                            total_amount=p_tot,
-                            payment_method="Razorpay",
-                            payment_id=rzp_payment_id or rzp_order_id,
-                            status="Paid",
-                        )
-                        if rec_success:
-                            delete_pending_order(rzp_order_id)
-                            logger.info(
-                                f"Webhook: Successfully recovered disconnected customer order #{rec_order_id} for user #{u_id}"
-                            )
-                            return {"status": "order_recovered", "order_id": rec_order_id}, 200
-                        else:
-                            try:
-                                CheckoutService.record_refund_required_outbox(
-                                    payment_id=rzp_payment_id or rzp_order_id,
-                                    razorpay_order_id=rzp_order_id,
-                                    user_id=u_id,
-                                    amount=float(pending.get("total_amount", 0.0)),
-                                    reason=rec_msg or "Webhook order creation failed",
-                                    products=pending.get("products_data"),
-                                )
-                            except Exception:
-                                return {
-                                    "status": "recovery_failed",
-                                    "refund_status": "FAILED",
-                                    "payment_id": rzp_payment_id or rzp_order_id,
-                                    "error": "Order recovery and refund outbox persistence both failed",
-                                }, 500
-                            logger.error(
-                                f"Webhook: Failed to recover order from pending: {rec_msg}. Recorded REFUND_REQUIRED event."
-                            )
-                            return {"status": "recovery_failed", "refund_required": True, "error": rec_msg}, 500
+            # 3. Client Disconnect Recovery: order was not yet placed by client browser
+            pending = get_pending_order(rzp_order_id)
+            if not pending:
+                return _enqueue_webhook_refund(
+                    reason="No pending order found for captured webhook payment",
+                    order_ref=str(rzp_order_id),
+                )
+
+            u_id = pending.get("user_id")
+            f_name = pending.get("full_name", "Customer")
+            p_phone = pending.get("phone_number", "")
+            p_addr = pending.get("address", "")
+            p_city = pending.get("city")
+            p_raw = pending.get("products_data", "[]")
+            p_tot = float(pending.get("total_amount", 0.0))
+
+            try:
+                p_items = json.loads(p_raw) if isinstance(p_raw, str) else p_raw
+            except Exception:
+                p_items = []
+
+            refund_amount = gateway_amount if gateway_amount > 0 else p_tot
+
+            if not (u_id and isinstance(p_items, list) and p_items and p_tot > 0):
+                return _enqueue_webhook_refund(
+                    reason="Pending order incomplete or invalid items for webhook recovery",
+                    user_id=u_id,
+                    amount=refund_amount,
+                    products=p_items if isinstance(p_items, list) else [],
+                    order_ref=str(rzp_order_id),
+                )
+
+            snapshot_ok, snapshot_total = CheckoutService._validate_snapshot_total(p_items, p_tot)
+            rec_total = snapshot_total if snapshot_ok else p_tot
+            rec_success, rec_msg, rec_order_id = OrderService.create_order(
+                user_id=u_id,
+                full_name=f_name,
+                phone_number=p_phone,
+                address=p_addr,
+                products=p_items,
+                total_amount=rec_total,
+                payment_method="Razorpay",
+                payment_id=refund_payment_id,
+                status="Paid",
+                city=p_city,
+                use_snapshot_prices=snapshot_ok,
+            )
+            if rec_success:
+                delete_pending_order(rzp_order_id)
+                logger.info(
+                    f"Webhook: Successfully recovered disconnected customer order #{rec_order_id} for user #{u_id}"
+                )
+                return {"status": "order_recovered", "order_id": rec_order_id}, 200
+
+            return _enqueue_webhook_refund(
+                reason=rec_msg or "Webhook order creation failed",
+                user_id=u_id,
+                amount=refund_amount,
+                products=p_items,
+                order_ref=str(rzp_order_id),
+            )
 
         elif event_type == "payment.failed":
             # Safely log payment failure without regressing completed orders
