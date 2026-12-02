@@ -359,3 +359,26 @@ def test_razorpay_webhook_client_disconnect_recovery():
         assert placed is not None
         assert placed["payment_id"] == rzp_payment_id
         assert placed["status"] == "Paid"
+
+
+def test_webhook_signature_requires_webhook_secret_no_key_secret_fallback(monkeypatch, caplog):
+    """F6: verify_webhook_signature must reject empty RAZORPAY_WEBHOOK_SECRET and never fall back to RAZORPAY_KEY_SECRET."""
+    import logging
+
+    raw_body = b'{"event": "payment.captured"}'
+    key_secret = "rzp_key_secret_only_should_not_verify_webhook"
+    monkeypatch.setattr(Config, "RAZORPAY_KEY_SECRET", key_secret)
+    monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", "")
+
+    sig_with_key_secret = hmac.new(key_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+
+    with caplog.at_level(logging.ERROR, logger="services.payment_service"):
+        assert PaymentService.verify_webhook_signature(raw_body, sig_with_key_secret) is False
+    assert "RAZORPAY_WEBHOOK_SECRET" in caplog.text
+
+    # When RAZORPAY_WEBHOOK_SECRET is set, only signatures made with it are accepted
+    webhook_secret = "dedicated_webhook_secret_f6"
+    monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", webhook_secret)
+    valid_sig = hmac.new(webhook_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    assert PaymentService.verify_webhook_signature(raw_body, sig_with_key_secret) is False
+    assert PaymentService.verify_webhook_signature(raw_body, valid_sig) is True

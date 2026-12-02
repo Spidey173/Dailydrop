@@ -246,9 +246,12 @@ class PaymentService:
         Returns:
             True if signature matches mathematically, False otherwise.
         """
-        webhook_secret = getattr(Config, "RAZORPAY_WEBHOOK_SECRET", "") or Config.RAZORPAY_KEY_SECRET
-        if not webhook_secret or not signature or not raw_body:
-            logger.warning("Missing webhook secret, signature, or body for webhook signature verification")
+        webhook_secret = getattr(Config, "RAZORPAY_WEBHOOK_SECRET", "") or ""
+        if not webhook_secret:
+            logger.error("RAZORPAY_WEBHOOK_SECRET is not configured; rejecting webhook signature verification")
+            return False
+        if not signature or not raw_body:
+            logger.warning("Missing signature or body for webhook signature verification")
             return False
 
         secret_bytes = webhook_secret.encode("utf-8")
