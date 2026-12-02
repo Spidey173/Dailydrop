@@ -167,7 +167,7 @@ class TestingConfig(Config):
     RATELIMIT_ENABLED = False
     DEMO_PAYMENTS = True
     SECRET_KEY = os.getenv("SECRET_KEY", "test-mock-secret-key-32bytes-secure-pytest")
-    DATABASE_URL = os.getenv("DATABASE_URL") or "sqlite:///:memory:"
+    DATABASE_URL = os.getenv("DATABASE_URL") or ""
 
 
 # Configuration dictionary
