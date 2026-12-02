@@ -24,6 +24,11 @@ fi
 
 echo "Python: $($PYTHON_BIN --version 2>&1)"
 
+if command -v node >/dev/null 2>&1; then
+    echo "Running JavaScript unit tests (Node)..."
+    node --test tests/js/*.test.mjs
+fi
+
 echo "Running automated Pytest suite (PostgreSQL 16 + Redis 7 via Testcontainers)..."
 $PYTHON_BIN -m pytest -v --color=yes
 
