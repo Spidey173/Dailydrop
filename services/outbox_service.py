@@ -11,7 +11,7 @@ import json
 import logging
 import time
 import uuid
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import psycopg2
 from psycopg2 import errors as pg_errors
@@ -31,9 +31,13 @@ class OutboxService:
     @staticmethod
     def record_event(
         cursor: Any, event_type: str, aggregate_type: str, aggregate_id: Any, payload: Dict[str, Any]
-    ) -> str:
+    ) -> Optional[str]:
         """
         Record an event atomically within an existing database transaction cursor.
+
+        For REFUND_REQUIRED events, uses ON CONFLICT DO NOTHING against the partial unique
+        index on (aggregate_id) so duplicate refund requests for the same payment are
+        idempotently ignored.
 
         Args:
             cursor: Active database cursor with an open transaction.
@@ -43,10 +47,32 @@ class OutboxService:
             payload: Event data dictionary.
 
         Returns:
-            str: Generated unique event ID.
+            Optional[str]: Generated unique event ID if a row was inserted, or None if
+                a REFUND_REQUIRED row for this aggregate_id already existed.
         """
         event_id = f"evt_{uuid.uuid4().hex}"
         payload_json = json.dumps(payload, default=str)
+
+        if event_type == "REFUND_REQUIRED":
+            cursor.execute(
+                """
+                INSERT INTO outbox_events (event_id, event_type, aggregate_type, aggregate_id, payload, status)
+                VALUES (%s, %s, %s, %s, %s, 'PENDING')
+                ON CONFLICT (aggregate_id) WHERE event_type = 'REFUND_REQUIRED' DO NOTHING
+                RETURNING event_id
+                """,
+                (event_id, event_type, aggregate_type, str(aggregate_id), payload_json),
+            )
+            inserted_row = cursor.fetchone()
+            if not inserted_row:
+                logger.info(
+                    f"Transactional Outbox: REFUND_REQUIRED already queued for {aggregate_type} #{aggregate_id}; skipping duplicate"
+                )
+                return None
+            logger.debug(
+                f"Transactional Outbox: Recorded {event_type} for {aggregate_type} #{aggregate_id} ({event_id})"
+            )
+            return event_id
 
         cursor.execute(
             """

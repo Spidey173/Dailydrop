@@ -184,18 +184,20 @@ class CheckoutService:
     def record_refund_required_outbox(
         payment_id: str,
         razorpay_order_id: str,
-        user_id: int,
+        user_id: Optional[int],
         amount: float,
         reason: str,
         products: Any,
         cursor: Any = None,
-    ) -> str:
+    ) -> Optional[str]:
         """
         Atomically record a REFUND_REQUIRED event in the outbox so financial reconciliation
         can process the refund reliably when order persistence fails post-payment.
 
         Uses the caller's transaction cursor when supplied, or commits in a dedicated
         transaction whose failure propagates so callers never falsely report INITIATED.
+        Returns the generated event_id when newly inserted, or None if a REFUND_REQUIRED
+        row for this payment_id was already queued (idempotent success).
         """
         payload = {
             "payment_id": payment_id,
