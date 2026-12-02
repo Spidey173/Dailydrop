@@ -23,14 +23,14 @@ function ensureChartJS(callback) {
   }
   isChartJSLoading = true;
   const script = document.createElement('script');
-  script.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
+  script.src = '/static/vendor/chartjs/chart.umd.min.js';
   script.onload = () => {
     isChartJSLoading = false;
     if (callback) callback();
   };
   script.onerror = () => {
     isChartJSLoading = false;
-    console.warn('Chart.js CDN unavailable; visual metric bars active as graphical explanation.');
+    console.warn('Chart.js vendor bundle unavailable; visual metric bars active as graphical explanation.');
   };
   document.head.appendChild(script);
 }
@@ -257,7 +257,7 @@ function injectProductModalHTML() {
           <div class="row g-4 align-items-start">
             <div class="col-lg-4 col-md-5 text-center">
               <div class="product-modal-img-wrap mb-3">
-                <img id="modalImage" src="/static/product-placeholder.svg" alt="Product Image" class="img-fluid rounded-4 shadow-lg product-modal-img" onerror="this.onerror=null; this.src='/static/product-placeholder.svg';" />
+                <img id="modalImage" src="/static/product-placeholder.svg" alt="Product Image" class="img-fluid rounded-4 shadow-lg product-modal-img" data-fallback-src="/static/product-placeholder.svg" />
               </div>
               <div class="badge-list d-flex flex-wrap justify-content-center gap-2 mb-2" id="modalBadgesContainer"></div>
             </div>
@@ -272,11 +272,11 @@ function injectProductModalHTML() {
               <div class="specs-box p-3 rounded-3 mb-3" id="modalHighlightsContainer"></div>
               <div class="modal-cart-actions d-flex align-items-center gap-3">
                 <div class="quantity-picker d-flex align-items-center rounded-3 bg-dark-input">
-                  <button type="button" class="btn btn-sm text-white px-3" onclick="updateModalQuantity(-1)"><i class="fas fa-minus"></i></button>
+                  <button type="button" class="btn btn-sm text-white px-3" data-action="update-modal-qty" data-delta="-1"><i class="fas fa-minus"></i></button>
                   <span id="modalQuantity" class="fw-bold px-2 text-white">1</span>
-                  <button type="button" class="btn btn-sm text-white px-3" onclick="updateModalQuantity(1)"><i class="fas fa-plus"></i></button>
+                  <button type="button" class="btn btn-sm text-white px-3" data-action="update-modal-qty" data-delta="1"><i class="fas fa-plus"></i></button>
                 </div>
-                <button type="button" class="btn btn-emerald-action flex-grow-1 py-2 fw-bold" onclick="addModalItemToCart()">
+                <button type="button" class="btn btn-emerald-action flex-grow-1 py-2 fw-bold" data-action="add-modal-to-cart">
                   <i class="fas fa-shopping-basket me-2"></i> Add to Cart
                 </button>
               </div>

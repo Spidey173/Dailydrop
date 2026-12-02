@@ -106,8 +106,8 @@ def test_payment_routes_require_login():
         assert resp.status_code == 401
 
 
-def test_api_create_order_minimum_amount():
-    """Test /api/create-order rejects amounts under 100 paise (HTTP 400)."""
+def test_api_create_order_rejects_amount_only():
+    """Test /api/create-order rejects amount-only requests without products (HTTP 400)."""
     app = create_app("testing")
     with app.test_client() as client:
         with client.session_transaction() as sess:
@@ -116,11 +116,16 @@ def test_api_create_order_minimum_amount():
         resp = client.post("/api/create-order", json={"amount": 50, "currency": "INR"})
         assert resp.status_code == 400
         data = resp.get_json()
-        assert "100 paise" in (data.get("message", "") or data.get("error", ""))
+        assert data["success"] is False
+        assert "products" in (data.get("message", "") or data.get("error", "")).lower()
+
+        resp_large = client.post("/api/create-order", json={"amount": 25000, "currency": "INR"})
+        assert resp_large.status_code == 400
+        assert resp_large.get_json()["success"] is False
 
 
 def test_api_create_order_authenticated_succeeds(monkeypatch):
-    """Test /api/create-order succeeds when user is authenticated."""
+    """Test /api/create-order succeeds when user is authenticated with valid catalog products."""
     from unittest.mock import MagicMock
     from services.payment_service import PaymentService
 
@@ -132,11 +137,17 @@ def test_api_create_order_authenticated_succeeds(monkeypatch):
             sess["user_role"] = "customer"
 
         mock_create = MagicMock(
-            return_value=(True, "Order created", {"id": "order_auth_test_123", "amount": 25000, "currency": "INR"}, 200)
+            return_value=(True, "Order created", {"id": "order_auth_test_123", "amount": 8000, "currency": "INR"}, 200)
         )
         monkeypatch.setattr(PaymentService, "create_order", mock_create)
 
-        resp = client.post("/api/v1/payment/create-order", json={"amount": 25000, "currency": "INR"})
+        resp = client.post(
+            "/api/v1/payment/create-order",
+            json={
+                "products": [{"product_id": 250, "name": "Tea", "quantity": 1}],
+                "currency": "INR",
+            },
+        )
         assert resp.status_code == 200
         assert resp.get_json().get("success") is True
         assert resp.get_json().get("order_id") == "order_auth_test_123"
@@ -348,3 +359,26 @@ def test_razorpay_webhook_client_disconnect_recovery():
         assert placed is not None
         assert placed["payment_id"] == rzp_payment_id
         assert placed["status"] == "Paid"
+
+
+def test_webhook_signature_requires_webhook_secret_no_key_secret_fallback(monkeypatch, caplog):
+    """F6: verify_webhook_signature must reject empty RAZORPAY_WEBHOOK_SECRET and never fall back to RAZORPAY_KEY_SECRET."""
+    import logging
+
+    raw_body = b'{"event": "payment.captured"}'
+    key_secret = "rzp_key_secret_only_should_not_verify_webhook"
+    monkeypatch.setattr(Config, "RAZORPAY_KEY_SECRET", key_secret)
+    monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", "")
+
+    sig_with_key_secret = hmac.new(key_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+
+    with caplog.at_level(logging.ERROR, logger="services.payment_service"):
+        assert PaymentService.verify_webhook_signature(raw_body, sig_with_key_secret) is False
+    assert "RAZORPAY_WEBHOOK_SECRET" in caplog.text
+
+    # When RAZORPAY_WEBHOOK_SECRET is set, only signatures made with it are accepted
+    webhook_secret = "dedicated_webhook_secret_f6"
+    monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", webhook_secret)
+    valid_sig = hmac.new(webhook_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    assert PaymentService.verify_webhook_signature(raw_body, sig_with_key_secret) is False
+    assert PaymentService.verify_webhook_signature(raw_body, valid_sig) is True

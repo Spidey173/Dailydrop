@@ -103,12 +103,23 @@
             if (container.querySelector('input') || container.getAttribute('data-saving') === 'true') return;
 
             const formattedPrice = parseFloat(currentPrice).toFixed(2);
-            container.innerHTML = `
-                <input type="number" step="0.01" class="price-input" value="${formattedPrice}" 
-                       onblur="savePriceEdit(this, ${productId}, ${currentPrice})"
-                       onkeydown="if(event.key==='Enter'){ this.removeAttribute('onblur'); savePriceEdit(this, ${productId}, ${currentPrice}); } else if(event.key==='Escape'){ this.removeAttribute('onblur'); cancelPriceEdit(this, ${currentPrice}); }">
-            `;
+            container.innerHTML = `<input type="number" step="0.01" class="price-input" value="${formattedPrice}">`;
             const input = container.querySelector('input');
+            let finalized = false;
+            input.addEventListener('blur', () => {
+                if (finalized) return;
+                finalized = true;
+                savePriceEdit(input, productId, currentPrice);
+            });
+            input.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') {
+                    finalized = true;
+                    savePriceEdit(input, productId, currentPrice);
+                } else if (event.key === 'Escape') {
+                    finalized = true;
+                    cancelPriceEdit(input, currentPrice);
+                }
+            });
             input.focus();
             input.select();
         }
@@ -141,7 +152,7 @@
             container.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color: var(--accent-sunset);"></i>`;
 
             try {
-                const res = await fetch(`/api/v1/admin/products/${productId}/price`, {
+                const res = await csrfFetch(`/api/v1/admin/products/${productId}/price`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ price: newPrice })
@@ -151,7 +162,7 @@
 
                 if (data.success) {
                     container.innerHTML = `<span class="price-value">₹${newPrice.toFixed(2)}</span> <i class="fa-solid fa-pen price-edit-icon"></i>`;
-                    container.setAttribute('onclick', `enablePriceEdit(this, ${productId}, ${newPrice})`);
+                    container.setAttribute('data-price', String(newPrice));
                     const row = document.getElementById(`product-row-${productId}`);
                     if (row) row.setAttribute('data-price', newPrice);
                     showToast(`Updated price to ₹${newPrice.toFixed(2)}!`);
@@ -185,7 +196,7 @@
 
             clearTimeout(stockSaveTimers[productId]);
             stockSaveTimers[productId] = setTimeout(() => {
-                fetch(`/api/v1/admin/products/${productId}/stock`, {
+                csrfFetch(`/api/v1/admin/products/${productId}/stock`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ stock: val })
@@ -209,7 +220,7 @@
             if (btnElement) btnElement.style.opacity = '0.5';
 
             try {
-                const res = await fetch(`/api/v1/admin/products/${productId}/delete`, {
+                const res = await csrfFetch(`/api/v1/admin/products/${productId}/delete`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' }
                 });
@@ -255,7 +266,7 @@
             }
 
             try {
-                const res = await fetch('/api/v1/admin/products/add', {
+                const res = await csrfFetch('/api/v1/admin/products/add', {
                     method: 'POST',
                     body: formData
                 });
@@ -322,7 +333,7 @@
             }
 
             try {
-                const res = await fetch(`/api/v1/admin/products/${productId}/edit`, {
+                const res = await csrfFetch(`/api/v1/admin/products/${productId}/edit`, {
                     method: 'POST',
                     body: formData
                 });

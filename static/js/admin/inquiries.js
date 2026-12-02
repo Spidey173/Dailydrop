@@ -16,7 +16,7 @@
         async function deleteMessage(messageId, btnEl) {
             if (!confirm(`Are you sure you want to dismiss Inquiry #${messageId}?`)) return;
             try {
-                const res = await fetch(`/api/v1/admin/messages/${messageId}/delete`, {
+                const res = await csrfFetch(`/api/v1/admin/messages/${messageId}/delete`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' }
                 });

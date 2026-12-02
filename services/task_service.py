@@ -6,7 +6,7 @@ Falls back safely to synchronous or non-blocking dispatch if Redis is disabled o
 """
 
 import logging
-from typing import Optional, List
+from typing import Any, Dict, Optional, List
 from services.redis_service import RedisService
 
 logger = logging.getLogger(__name__)
@@ -20,12 +20,6 @@ class TaskService:
     @classmethod
     def get_queue(cls):
         """Get or initialize the RQ queue using the shared Redis connection."""
-        import os
-
-        if bool(os.getenv("VERCEL")):
-            # On Vercel serverless, there is no persistent background worker daemon;
-            # bypass queue and execute tasks inline under the 10s function timeout.
-            return None
         try:
             from rq import Queue
 
@@ -59,7 +53,7 @@ class TaskService:
                 except (ImportError, ModuleNotFoundError):
                     retry_arg = None
 
-                enqueue_kwargs = {"job_timeout": "3m"}
+                enqueue_kwargs: Dict[str, Any] = {"job_timeout": "3m"}
                 if retry_arg is not None:
                     enqueue_kwargs["retry"] = retry_arg
 

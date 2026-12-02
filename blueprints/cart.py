@@ -10,7 +10,7 @@ from services.checkout_service import CheckoutService
 from services.idempotency_service import IdempotencyService
 from services.order_service import OrderService
 from blueprints.helpers import require_login
-from core.extensions import csrf
+from core.extensions import csrf, limiter
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,7 @@ def payment() -> str:
 
 @cart_bp.route("/api/create-order", methods=["POST"], endpoint="api_create_order")
 @cart_bp.route("/api/v1/payment/create-order", methods=["POST"], endpoint="api_create_razorpay_order")
+@limiter.limit("10 per minute")
 @require_login
 def api_create_order() -> Tuple[Any, int]:
     """
@@ -59,6 +60,7 @@ def api_create_order() -> Tuple[Any, int]:
 
 @cart_bp.route("/api/verify-payment", methods=["POST"], endpoint="api_verify_payment")
 @cart_bp.route("/api/v1/payment/verify", methods=["POST"], endpoint="api_verify_razorpay_payment")
+@limiter.limit("10 per minute")
 @require_login
 def api_verify_payment() -> Tuple[Any, int]:
     """
@@ -103,6 +105,7 @@ def api_razorpay_webhook() -> Tuple[Any, int]:
 
 
 @cart_bp.route("/place_order", methods=["POST"], endpoint="place_order")
+@limiter.limit("10 per minute")
 @require_login
 def place_order() -> Tuple[Any, int]:
     """Process Cash on Delivery (COD) order placement with Idempotency protection."""

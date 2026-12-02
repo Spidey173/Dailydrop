@@ -19,7 +19,7 @@ from repositories.order_repository import (
 )
 from services.currency_service import CurrencyService
 from services.idempotency_service import IdempotencyService
-from services.order_service import OrderService
+from services.order_service import OrderService, RetryableOrderError, is_transient_order_error
 from services.outbox_service import OutboxService
 from services.payment_service import PaymentService
 
@@ -43,64 +43,55 @@ class CheckoutService:
         if idempotency_key:
             can_proceed, cached_resp, status_code = IdempotencyService.acquire(idempotency_key, user_id=user_id)
             if not can_proceed:
-                return cached_resp, (status_code or 200)
+                return cached_resp or {}, (status_code or 200)
 
         products = data.get("products")
         currency = data.get("currency", "INR")
         notes = data.get("notes", {})
 
-        if products:
-            # DailyDrop cart products: Authoritative calculation strictly overrides client payloads
-            valid, err_msg, subtotal, fee, final_total = PaymentService.calculate_authoritative_total(products)
-            if not valid:
-                if idempotency_key:
-                    IdempotencyService.release(idempotency_key)
-                return {"success": False, "error": err_msg, "message": err_msg}, 400
+        if not products or not isinstance(products, list):
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return (
+                {
+                    "success": False,
+                    "error": "Missing products",
+                    "message": "A non-empty products list is required to create a payment order.",
+                },
+                400,
+            )
 
-            amount_in_paise = CurrencyService.to_paise(final_total)
-            if amount_in_paise < 100:
-                if idempotency_key:
-                    IdempotencyService.release(idempotency_key)
-                return (
-                    {"success": False, "error": "Amount too small", "message": "Amount must be at least 100 paise"},
-                    400,
-                )
+        # DailyDrop cart products: Authoritative calculation strictly overrides client payloads
+        valid, err_msg, subtotal, fee, final_total = PaymentService.calculate_authoritative_total(products)
+        if not valid:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return {"success": False, "error": err_msg, "message": err_msg}, 400
 
-            # If client also supplied an amount, verify it matches authoritative total to reject tampering
-            if "amount" in data:
-                try:
-                    client_paise = int(data["amount"])
-                    if client_paise != amount_in_paise:
-                        if idempotency_key:
-                            IdempotencyService.release(idempotency_key)
-                        return (
-                            {
-                                "success": False,
-                                "error": "Price tampering detected",
-                                "message": f"Client amount ({client_paise} paise) does not match authoritative total ({amount_in_paise} paise).",
-                            },
-                            400,
-                        )
-                except (ValueError, TypeError):
+        amount_in_paise = CurrencyService.to_paise(final_total)
+        if amount_in_paise < 100:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return (
+                {"success": False, "error": "Amount too small", "message": "Amount must be at least 100 paise"},
+                400,
+            )
+
+        # If client also supplied an amount, verify it matches authoritative total to reject tampering
+        if "amount" in data:
+            try:
+                client_paise = int(data["amount"])
+                if client_paise != amount_in_paise:
                     if idempotency_key:
                         IdempotencyService.release(idempotency_key)
                     return (
                         {
                             "success": False,
-                            "error": "Invalid amount",
-                            "message": "Amount must be an integer representing paise",
+                            "error": "Price tampering detected",
+                            "message": f"Client amount ({client_paise} paise) does not match authoritative total ({amount_in_paise} paise).",
                         },
                         400,
                     )
-
-            user_prefix = user_id if user_id is not None else "anon"
-            receipt = data.get("receipt", f"rcpt_u{user_prefix}_{int(time.time())}")
-            notes.update({"user_id": str(user_prefix), "phone": data.get("phone_number", "")})
-
-        elif "amount" in data:
-            # Direct amount provided in paise (for standalone charges without cart items)
-            try:
-                amount_in_paise = int(data["amount"])
             except (ValueError, TypeError):
                 if idempotency_key:
                     IdempotencyService.release(idempotency_key)
@@ -113,30 +104,9 @@ class CheckoutService:
                     400,
                 )
 
-            if amount_in_paise < 100:
-                if idempotency_key:
-                    IdempotencyService.release(idempotency_key)
-                return (
-                    {"success": False, "error": "Amount too small", "message": "Amount must be at least 100 paise"},
-                    400,
-                )
-
-            receipt = data.get("receipt", f"rcpt_{int(time.time())}")
-            subtotal = float(CurrencyService.from_paise(amount_in_paise))
-            fee = 0.0
-            final_total = subtotal
-
-        else:
-            if idempotency_key:
-                IdempotencyService.release(idempotency_key)
-            return (
-                {
-                    "success": False,
-                    "error": "Missing parameters",
-                    "message": "Either amount (in paise) or products list must be provided",
-                },
-                400,
-            )
+        user_prefix = user_id if user_id is not None else "anon"
+        receipt = data.get("receipt", f"rcpt_u{user_prefix}_{int(time.time())}")
+        notes.update({"user_id": str(user_prefix), "phone": data.get("phone_number", "")})
 
         # Call PaymentService to create the order with Razorpay
         success, message, rzp_order, status_code = PaymentService.create_order(
@@ -147,10 +117,11 @@ class CheckoutService:
             return {"success": False, "error": message, "message": message}, status_code
 
         # Persist pending checkout in database to safeguard against customer disconnects
-        if rzp_order and rzp_order.get("id"):
+        rzp_order_id_val = rzp_order.get("id") if rzp_order else None
+        if rzp_order_id_val:
             try:
                 save_pending_order(
-                    razorpay_order_id=rzp_order.get("id"),
+                    razorpay_order_id=str(rzp_order_id_val),
                     user_id=user_id,
                     full_name=data.get("full_name", "") or session_name,
                     phone_number=data.get("phone_number", ""),
@@ -183,34 +154,125 @@ class CheckoutService:
     def record_refund_required_outbox(
         payment_id: str,
         razorpay_order_id: str,
-        user_id: int,
+        user_id: Optional[int],
         amount: float,
         reason: str,
         products: Any,
-    ) -> None:
+        cursor: Any = None,
+    ) -> Optional[str]:
         """
         Atomically record a REFUND_REQUIRED event in the outbox so financial reconciliation
         can process the refund reliably when order persistence fails post-payment.
+
+        Uses the caller's transaction cursor when supplied, or commits in a dedicated
+        transaction whose failure propagates so callers never falsely report INITIATED.
+        Returns the generated event_id when newly inserted, or None if a REFUND_REQUIRED
+        row for this payment_id was already queued (idempotent success).
         """
+        payload = {
+            "payment_id": payment_id,
+            "razorpay_order_id": razorpay_order_id,
+            "user_id": user_id,
+            "amount": amount,
+            "reason": reason,
+            "products": products,
+        }
         try:
+            if cursor is not None:
+                return OutboxService.record_event(
+                    cursor=cursor,
+                    event_type="REFUND_REQUIRED",
+                    aggregate_type="payment",
+                    aggregate_id=payment_id,
+                    payload=payload,
+                )
             with get_db_connection() as conn:
-                with conn.cursor() as cursor:
-                    OutboxService.record_event(
-                        cursor=cursor,
+                with conn.cursor() as tx_cursor:
+                    return OutboxService.record_event(
+                        cursor=tx_cursor,
                         event_type="REFUND_REQUIRED",
                         aggregate_type="payment",
                         aggregate_id=payment_id,
-                        payload={
-                            "payment_id": payment_id,
-                            "razorpay_order_id": razorpay_order_id,
-                            "user_id": user_id,
-                            "amount": amount,
-                            "reason": reason,
-                            "products": products,
-                        },
+                        payload=payload,
                     )
         except Exception as outbox_err:
-            logger.error(f"Failed to record REFUND_REQUIRED outbox event for payment {payment_id}: {outbox_err}")
+            logger.error(
+                f"CRITICAL: Failed to persist REFUND_REQUIRED outbox event for Razorpay payment {payment_id} "
+                f"(order {razorpay_order_id}): {outbox_err}"
+            )
+            raise
+
+    @staticmethod
+    def _record_refund_or_500(
+        payment_id: str,
+        razorpay_order_id: str,
+        user_id: Optional[int],
+        amount: float,
+        reason: str,
+        products: Any,
+        success_payload: Dict[str, Any],
+        success_status: int,
+    ) -> Tuple[Dict[str, Any], int]:
+        """
+        Commit a REFUND_REQUIRED outbox row before returning a refund-initiated response.
+        If the outbox write fails, never claim INITIATED; return HTTP 500 instead.
+        """
+        try:
+            CheckoutService.record_refund_required_outbox(
+                payment_id=payment_id,
+                razorpay_order_id=razorpay_order_id,
+                user_id=user_id,
+                amount=amount,
+                reason=reason,
+                products=products,
+            )
+        except Exception:
+            return (
+                {
+                    "success": False,
+                    "refund_status": "FAILED",
+                    "payment_id": payment_id,
+                    "razorpay_order_id": razorpay_order_id,
+                    "error": "Refund outbox persistence failed",
+                    "message": (
+                        "Payment was captured but the order could not be fulfilled and automated refund "
+                        "scheduling failed. Please contact support with your payment ID."
+                    ),
+                },
+                500,
+            )
+        return success_payload, success_status
+
+    @staticmethod
+    def _validate_snapshot_total(products: Any, pending_total: float) -> Tuple[bool, float]:
+        """
+        Validate that pending_orders carries a complete, internally consistent price snapshot
+        captured at checkout creation (sum(item.price * qty) + delivery_fee == pending_total).
+        """
+        from decimal import Decimal, InvalidOperation
+        from services.catalog_validation_service import DELIVERY_FEE, DELIVERY_THRESHOLD, FREE_FEE
+
+        if not isinstance(products, list) or not products or pending_total <= 0:
+            return False, 0.0
+
+        subtotal = Decimal("0.00")
+        for item in products:
+            if not isinstance(item, dict) or item.get("price") is None:
+                return False, 0.0
+            try:
+                price_dec = CurrencyService.to_decimal(item["price"])
+                qty = int(item.get("quantity", 1))
+            except (ValueError, TypeError, InvalidOperation):
+                return False, 0.0
+            if price_dec <= Decimal("0.00") or qty <= 0:
+                return False, 0.0
+            subtotal += CurrencyService.round_money(price_dec * Decimal(qty))
+
+        fee = FREE_FEE if subtotal >= DELIVERY_THRESHOLD else DELIVERY_FEE
+        snapshot_total = float(CurrencyService.round_money(subtotal + fee))
+        if abs(snapshot_total - float(pending_total)) > 0.01:
+            return False, 0.0
+        return True, snapshot_total
 
     @staticmethod
     def verify_payment(
@@ -220,8 +282,8 @@ class CheckoutService:
         idempotency_key: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], int]:
         """
-        Cryptographically verify Razorpay payment signature, validate pending_orders, and persist order.
-        Moved verbatim from blueprints/cart.py::api_verify_payment.
+        Cryptographically verify Razorpay payment signature, honor pending_orders price snapshot,
+        and persist order (or enqueue REFUND_REQUIRED if fulfillment cannot be completed).
         """
         razorpay_order_id = data.get("razorpay_order_id") or data.get("order_id")
         razorpay_payment_id = data.get("razorpay_payment_id") or data.get("payment_id")
@@ -234,7 +296,7 @@ class CheckoutService:
         if idempotency_key:
             can_proceed, cached_resp, status_code = IdempotencyService.acquire(idempotency_key, user_id=user_id)
             if not can_proceed:
-                return cached_resp, (status_code or 200)
+                return cached_resp or {}, (status_code or 200)
 
         # 1. Require authenticated session
         if not user_id:
@@ -246,7 +308,7 @@ class CheckoutService:
             )
 
         # 2. Missing fields check
-        if not all([razorpay_order_id, razorpay_payment_id, razorpay_signature]):
+        if not razorpay_order_id or not razorpay_payment_id or not razorpay_signature:
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
             return (
@@ -258,6 +320,10 @@ class CheckoutService:
                 },
                 400,
             )
+
+        razorpay_order_id = str(razorpay_order_id)
+        razorpay_payment_id = str(razorpay_payment_id)
+        razorpay_signature = str(razorpay_signature)
 
         # 3. Cryptographic signature validation using HMAC-SHA256
         is_valid = PaymentService.verify_payment_signature(
@@ -310,7 +376,7 @@ class CheckoutService:
         except Exception as db_err:
             logger.warning(f"Error checking existing order: {db_err}")
 
-        # 5. Require a valid pending order owned by current user
+        # 5. Load pending order owned by current user (payment signature is already verified)
         pending = None
         try:
             pending = get_pending_order(razorpay_order_id)
@@ -320,17 +386,47 @@ class CheckoutService:
         if not pending:
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
-            return (
-                {
+            return CheckoutService._record_refund_or_500(
+                payment_id=razorpay_payment_id,
+                razorpay_order_id=razorpay_order_id,
+                user_id=user_id,
+                amount=0.0,
+                reason="No pending order found for verified payment",
+                products=[],
+                success_payload={
                     "success": False,
+                    "refund_status": "INITIATED",
+                    "payment_id": razorpay_payment_id,
+                    "razorpay_order_id": razorpay_order_id,
                     "error": "Missing pending order",
-                    "message": "No pending order found for this payment transaction. Please restart checkout.",
+                    "message": "No pending order found for this payment transaction. A refund has been requested.",
                 },
-                400,
+                success_status=400,
             )
 
         pending_user_id = pending.get("user_id")
-        if not pending_user_id or str(pending_user_id) != str(user_id):
+        if not pending_user_id:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return CheckoutService._record_refund_or_500(
+                payment_id=razorpay_payment_id,
+                razorpay_order_id=razorpay_order_id,
+                user_id=user_id,
+                amount=float(pending.get("total_amount", 0.0)),
+                reason="Pending order has no associated user_id",
+                products=pending.get("products_data", []),
+                success_payload={
+                    "success": False,
+                    "refund_status": "INITIATED",
+                    "payment_id": razorpay_payment_id,
+                    "razorpay_order_id": razorpay_order_id,
+                    "error": "Forbidden",
+                    "message": "Unauthorized: Payment order has no valid owner. A refund has been requested.",
+                },
+                success_status=403,
+            )
+
+        if str(pending_user_id) != str(user_id):
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
             return (
@@ -342,82 +438,153 @@ class CheckoutService:
                 403,
             )
 
-        # Extract cart products from pending order
+        # Extract cart products strictly from server-created pending_orders snapshot
+        # (never fall back to client request body products or prices)
         products = pending.get("products_data", [])
         if isinstance(products, str):
             try:
                 products = json.loads(products)
-            except Exception:
+            except (json.JSONDecodeError, TypeError):
                 products = []
 
-        if not products:
-            products = data.get("products", [])
+        if not isinstance(products, list):
+            products = []
 
-        if not products:
-            if idempotency_key:
-                IdempotencyService.release(idempotency_key)
-            return {"success": False, "error": "Empty cart", "message": "Cart cannot be empty"}, 400
-
-        # 6. Authoritative price & total recalculation from database
-        valid, err_msg, subtotal, fee, final_total = PaymentService.calculate_authoritative_total(
-            products, require_catalog=True
-        )
-        if not valid:
-            if idempotency_key:
-                IdempotencyService.release(idempotency_key)
-            return {"success": False, "error": err_msg, "message": err_msg}, 400
-
-        # Ensure authorized pending amount matches authoritative order total
         pending_total = float(pending.get("total_amount", 0.0))
-        if abs(pending_total - final_total) > 0.01:
-            logger.error(
-                f"Payment verification rejected: pending_orders amount (₹{pending_total:.2f}) "
-                f"does not match authoritative catalog total (₹{final_total:.2f}) for order {razorpay_order_id}"
-            )
+
+        if not products:
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
-            return (
-                {
+            return CheckoutService._record_refund_or_500(
+                payment_id=razorpay_payment_id,
+                razorpay_order_id=razorpay_order_id,
+                user_id=user_id,
+                amount=pending_total,
+                reason="Pending order cart snapshot is empty",
+                products=[],
+                success_payload={
                     "success": False,
-                    "error": "Payment amount mismatch",
-                    "message": "Authorized payment amount does not match authoritative order total. Transaction rejected.",
+                    "refund_status": "INITIATED",
+                    "payment_id": razorpay_payment_id,
+                    "razorpay_order_id": razorpay_order_id,
+                    "error": "Empty cart",
+                    "message": "Cart snapshot is empty. A refund has been requested.",
                 },
-                400,
+                success_status=400,
             )
+
+        # 6. Use pending_orders price snapshot taken at checkout creation as the authoritative amount.
+        # use_snapshot_prices=True is only permitted when products came from a non-empty server-side snapshot.
+        snapshot_ok, snapshot_total = CheckoutService._validate_snapshot_total(products, pending_total)
+        if snapshot_ok and bool(products):
+            final_total = snapshot_total
+            use_snapshot_prices = True
+        else:
+            valid, err_msg, _subtotal, _fee, catalog_total = PaymentService.calculate_authoritative_total(
+                products, require_catalog=True
+            )
+            if not valid or abs(pending_total - catalog_total) > 0.01:
+                reason = (
+                    err_msg
+                    if not valid
+                    else f"Pending amount (₹{pending_total:.2f}) does not match authoritative total (₹{catalog_total:.2f})"
+                )
+                logger.error(f"Payment verification rejected for order {razorpay_order_id}: {reason}")
+                if idempotency_key:
+                    IdempotencyService.release(idempotency_key)
+                return CheckoutService._record_refund_or_500(
+                    payment_id=razorpay_payment_id,
+                    razorpay_order_id=razorpay_order_id,
+                    user_id=user_id,
+                    amount=pending_total,
+                    reason=reason,
+                    products=products,
+                    success_payload={
+                        "success": False,
+                        "refund_status": "INITIATED",
+                        "payment_id": razorpay_payment_id,
+                        "razorpay_order_id": razorpay_order_id,
+                        "error": "Payment amount mismatch" if valid else err_msg,
+                        "message": (
+                            "Authorized payment amount does not match authoritative order total. A refund has been requested."
+                            if valid
+                            else f"{err_msg}. A refund has been requested."
+                        ),
+                    },
+                    success_status=400,
+                )
+            final_total = catalog_total
+            use_snapshot_prices = False
 
         full_name = pending.get("full_name") or data.get("full_name", "") or session_name
         phone_number = pending.get("phone_number") or data.get("phone_number", "")
         address = pending.get("address") or data.get("address", "")
         city = data.get("city") or (pending.get("city") if pending else None)
 
-        success, message, order_id = OrderService.create_order(
-            user_id=user_id,
-            full_name=full_name,
-            phone_number=phone_number,
-            address=address,
-            products=products,
-            total_amount=final_total,
-            payment_method="Razorpay",
-            payment_id=razorpay_payment_id,
-            status="Paid",
-            city=city,
-        )
+        try:
+            order_result = OrderService.create_order(
+                user_id=user_id,
+                full_name=full_name,
+                phone_number=phone_number,
+                address=address,
+                products=products,
+                total_amount=final_total,
+                payment_method="Razorpay",
+                payment_id=razorpay_payment_id,
+                status="Paid",
+                city=city,
+                use_snapshot_prices=use_snapshot_prices,
+                raise_on_transient=True,
+            )
+            success, message, order_id = order_result
+        except Exception as order_exc:
+            if is_transient_order_error(order_exc):
+                logger.warning(
+                    f"Transient error fulfilling verified payment {razorpay_payment_id} "
+                    f"(order {razorpay_order_id}); asking client to retry: {order_exc}"
+                )
+                if idempotency_key:
+                    IdempotencyService.release(idempotency_key)
+                return (
+                    {
+                        "success": False,
+                        "status": "retry",
+                        "retryable": True,
+                        "payment_id": razorpay_payment_id,
+                        "razorpay_order_id": razorpay_order_id,
+                        "error": "Temporary service unavailability",
+                        "message": "Temporary database issue confirming your order. Please retry payment verification.",
+                    },
+                    503,
+                )
+            raise
 
         if not success:
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
 
-            CheckoutService.record_refund_required_outbox(
+            if getattr(order_result, "retryable", False):
+                return (
+                    {
+                        "success": False,
+                        "status": "retry",
+                        "retryable": True,
+                        "payment_id": razorpay_payment_id,
+                        "razorpay_order_id": razorpay_order_id,
+                        "error": "Temporary service unavailability",
+                        "message": "Temporary database issue confirming your order. Please retry payment verification.",
+                    },
+                    503,
+                )
+
+            return CheckoutService._record_refund_or_500(
                 payment_id=razorpay_payment_id,
                 razorpay_order_id=razorpay_order_id,
                 user_id=user_id,
                 amount=final_total,
                 reason=message or "Post-payment order persistence failed",
                 products=products,
-            )
-
-            return (
-                {
+                success_payload={
                     "success": False,
                     "refund_status": "INITIATED",
                     "payment_id": razorpay_payment_id,
@@ -425,7 +592,7 @@ class CheckoutService:
                     "error": message,
                     "message": f"Payment captured, but order could not be fulfilled: {message}. An automated full refund has been requested.",
                 },
-                422,
+                success_status=422,
             )
 
         try:
@@ -472,13 +639,32 @@ class CheckoutService:
 
         if event_type in ["payment.captured", "order.paid"]:
             payment_entity = event_payload.get("payload", {}).get("payment", {}).get("entity", {})
+            order_entity = event_payload.get("payload", {}).get("order", {}).get("entity", {})
             rzp_payment_id = payment_entity.get("id")
-            rzp_order_id = payment_entity.get("order_id") or event_payload.get("payload", {}).get("order", {}).get(
-                "entity", {}
-            ).get("id")
+            rzp_order_id = payment_entity.get("order_id") or order_entity.get("id")
 
-            if not rzp_order_id and not rzp_payment_id:
-                return {"status": "ignored", "message": "No payment or order ID present in webhook event"}, 200
+            if not rzp_payment_id:
+                if event_type == "order.paid":
+                    logger.info(
+                        "Webhook order.paid received without payment.entity.id (order=%s); awaiting payment.captured",
+                        rzp_order_id,
+                    )
+                    return {"status": "awaiting_payment_captured", "order_id": rzp_order_id}, 200
+                logger.error(
+                    "Webhook payment.captured event missing payment.entity.id (order=%s)",
+                    rzp_order_id,
+                )
+                return {"status": "failure", "error": "Missing payment ID in payment.captured webhook"}, 400
+
+            raw_paise = payment_entity.get("amount")
+            if raw_paise is None:
+                raw_paise = order_entity.get("amount") or order_entity.get("amount_paid")
+            try:
+                gateway_amount = float(CurrencyService.from_paise(int(raw_paise))) if raw_paise is not None else 0.0
+            except (ValueError, TypeError):
+                gateway_amount = 0.0
+
+            refund_payment_id = str(rzp_payment_id)
 
             # 1. Idempotency Check: check if order already recorded
             try:
@@ -490,58 +676,156 @@ class CheckoutService:
                     try:
                         OutboxService.relay_events(limit=5)
                     except Exception:
-                        pass
+                        logger.warning(
+                            "Webhook: Immediate outbox relay failed for order #%s; worker will retry",
+                            ord_id,
+                            exc_info=True,
+                        )
                     return {"status": "already_processed", "order_id": ord_id}, 200
             except Exception as q_err:
                 logger.error(f"Webhook error querying existing orders: {q_err}")
 
-            # 2. Client Disconnect Recovery: order was not yet placed by client browser
-            if rzp_order_id:
-                pending = get_pending_order(rzp_order_id)
-                if pending:
-                    u_id = pending.get("user_id")
-                    f_name = pending.get("full_name", "Customer")
-                    p_phone = pending.get("phone_number", "")
-                    p_addr = pending.get("address", "")
-                    p_raw = pending.get("products_data", "[]")
-                    p_tot = float(pending.get("total_amount", 0.0))
+            def _enqueue_webhook_refund(
+                *,
+                reason: str,
+                user_id: Optional[int] = None,
+                amount: float = gateway_amount,
+                products: Any = None,
+                order_ref: str = "",
+            ) -> Tuple[Dict[str, Any], int]:
+                try:
+                    CheckoutService.record_refund_required_outbox(
+                        payment_id=refund_payment_id,
+                        razorpay_order_id=order_ref,
+                        user_id=user_id,
+                        amount=amount,
+                        reason=reason,
+                        products=products if products is not None else [],
+                    )
+                except Exception:
+                    logger.error(
+                        "Webhook: Refund outbox persistence failed for payment %s (order %s)",
+                        refund_payment_id,
+                        order_ref or "missing",
+                        exc_info=True,
+                    )
+                    return (
+                        {
+                            "status": "refund_persistence_failed",
+                            "refund_status": "FAILED",
+                            "payment_id": refund_payment_id,
+                            "error": "Refund outbox persistence failed",
+                        },
+                        500,
+                    )
+                logger.warning(
+                    f"Webhook: Enqueued REFUND_REQUIRED for payment {refund_payment_id} "
+                    f"(order {order_ref or 'missing'}): {reason}"
+                )
+                return (
+                    {
+                        "status": "refund_queued",
+                        "refund_status": "INITIATED",
+                        "refund_required": True,
+                        "payment_id": refund_payment_id,
+                        "reason": reason,
+                    },
+                    200,
+                )
 
-                    try:
-                        p_items = json.loads(p_raw) if isinstance(p_raw, str) else p_raw
-                    except Exception:
-                        p_items = []
+            # 2. Missing razorpay_order_id -> cannot match pending order; enqueue refund
+            if not rzp_order_id:
+                return _enqueue_webhook_refund(
+                    reason="Webhook payment captured without razorpay_order_id",
+                    order_ref="",
+                )
 
-                    if u_id and p_items and p_tot > 0:
-                        rec_success, rec_msg, rec_order_id = OrderService.create_order(
-                            user_id=u_id,
-                            full_name=f_name,
-                            phone_number=p_phone,
-                            address=p_addr,
-                            products=p_items,
-                            total_amount=p_tot,
-                            payment_method="Razorpay",
-                            payment_id=rzp_payment_id or rzp_order_id,
-                            status="Paid",
-                        )
-                        if rec_success:
-                            delete_pending_order(rzp_order_id)
-                            logger.info(
-                                f"Webhook: Successfully recovered disconnected customer order #{rec_order_id} for user #{u_id}"
-                            )
-                            return {"status": "order_recovered", "order_id": rec_order_id}, 200
-                        else:
-                            CheckoutService.record_refund_required_outbox(
-                                payment_id=rzp_payment_id or rzp_order_id,
-                                razorpay_order_id=rzp_order_id,
-                                user_id=u_id,
-                                amount=float(pending.get("total_amount", 0.0)),
-                                reason=rec_msg or "Webhook order creation failed",
-                                products=pending.get("products_data"),
-                            )
-                            logger.error(
-                                f"Webhook: Failed to recover order from pending: {rec_msg}. Recorded REFUND_REQUIRED event."
-                            )
-                            return {"status": "recovery_failed", "refund_required": True, "error": rec_msg}, 500
+            # 3. Client Disconnect Recovery: order was not yet placed by client browser
+            pending = get_pending_order(rzp_order_id)
+            if not pending:
+                return _enqueue_webhook_refund(
+                    reason="No pending order found for captured webhook payment",
+                    order_ref=str(rzp_order_id),
+                )
+
+            u_id = pending.get("user_id")
+            f_name = pending.get("full_name", "Customer")
+            p_phone = pending.get("phone_number", "")
+            p_addr = pending.get("address", "")
+            p_city = pending.get("city")
+            p_raw = pending.get("products_data", "[]")
+            p_tot = float(pending.get("total_amount", 0.0))
+
+            try:
+                p_items = json.loads(p_raw) if isinstance(p_raw, str) else p_raw
+            except (json.JSONDecodeError, TypeError):
+                p_items = []
+
+            refund_amount = gateway_amount if gateway_amount > 0 else p_tot
+
+            if not (u_id and isinstance(p_items, list) and p_items and p_tot > 0):
+                return _enqueue_webhook_refund(
+                    reason="Pending order incomplete or invalid items for webhook recovery",
+                    user_id=u_id,
+                    amount=refund_amount,
+                    products=p_items if isinstance(p_items, list) else [],
+                    order_ref=str(rzp_order_id),
+                )
+
+            snapshot_ok, snapshot_total = CheckoutService._validate_snapshot_total(p_items, p_tot)
+            rec_total = snapshot_total if snapshot_ok else p_tot
+            try:
+                rec_result = OrderService.create_order(
+                    user_id=u_id,
+                    full_name=f_name,
+                    phone_number=p_phone,
+                    address=p_addr,
+                    products=p_items,
+                    total_amount=rec_total,
+                    payment_method="Razorpay",
+                    payment_id=refund_payment_id,
+                    status="Paid",
+                    city=p_city,
+                    use_snapshot_prices=snapshot_ok,
+                    raise_on_transient=True,
+                )
+                rec_success, rec_msg, rec_order_id = rec_result
+            except Exception as rec_exc:
+                if is_transient_order_error(rec_exc) or isinstance(rec_exc, RetryableOrderError):
+                    logger.warning(
+                        f"Webhook: Transient error recovering order for payment {refund_payment_id}; "
+                        f"returning 500 for gateway retry without refunding: {rec_exc}"
+                    )
+                    return {
+                        "status": "retryable_error",
+                        "retryable": True,
+                        "payment_id": refund_payment_id,
+                        "error": "Temporary error creating order; retry webhook",
+                    }, 500
+                raise
+
+            if rec_success:
+                delete_pending_order(rzp_order_id)
+                logger.info(
+                    f"Webhook: Successfully recovered disconnected customer order #{rec_order_id} for user #{u_id}"
+                )
+                return {"status": "order_recovered", "order_id": rec_order_id}, 200
+
+            if getattr(rec_result, "retryable", False):
+                return {
+                    "status": "retryable_error",
+                    "retryable": True,
+                    "payment_id": refund_payment_id,
+                    "error": "Temporary error creating order; retry webhook",
+                }, 500
+
+            return _enqueue_webhook_refund(
+                reason=rec_msg or "Webhook order creation failed",
+                user_id=u_id,
+                amount=refund_amount,
+                products=p_items,
+                order_ref=str(rzp_order_id),
+            )
 
         elif event_type == "payment.failed":
             # Safely log payment failure without regressing completed orders
@@ -566,7 +850,7 @@ class CheckoutService:
         if idempotency_key:
             can_proceed, cached_resp, status_code = IdempotencyService.acquire(idempotency_key, user_id=user_id)
             if not can_proceed:
-                return cached_resp, (status_code or 200)
+                return cached_resp or {}, (status_code or 200)
 
         if not data:
             if idempotency_key:

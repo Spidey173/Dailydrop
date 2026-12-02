@@ -1,15 +1,12 @@
 # DailyDrop 🛒 — Full-Stack Quick-Commerce Web Application
 
 [![CI Pipeline](https://github.com/Spidey173/Dailydrop/actions/workflows/ci.yml/badge.svg)](https://github.com/Spidey173/Dailydrop/actions)
-[![Tests](https://img.shields.io/badge/Pytest-110%20Passed-brightgreen?style=flat-square&logo=pytest)](tests/)
 [![Backend](https://img.shields.io/badge/Python%203.11-Flask%203-blue?style=flat-square&logo=python)](app.py)
 [![Database](https://img.shields.io/badge/PostgreSQL-16-336791?style=flat-square&logo=postgresql&logoColor=white)](core/database.py)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat-square&logo=docker&logoColor=white)](docker-compose.yml)
 [![License](https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square)](LICENSE)
 
-**DailyDrop** is a full-stack quick-commerce web application built with Python, Flask, and PostgreSQL. It simulates a 10-minute grocery and daily-essentials delivery platform featuring a customer storefront, Razorpay checkout, inventory management, and an admin analytics dashboard.
-
-🔗 **[Live Storefront](https://dailydrop18.vercel.app/)** · 🛡️ **[Admin Portal](https://dailydrop18.vercel.app/admin_login)** · 📊 **[Analytics Dashboard](https://dailydrop16.vercel.app/)** · 🩺 **[Health Check](https://dailydrop18.vercel.app/healthz)** · 📦 **[GitHub Repository](https://github.com/Spidey173/Dailydrop)**
+**DailyDrop** is a full-stack quick-commerce web application built with Python, Flask, PostgreSQL 16, and Redis. It simulates a 10-minute grocery and daily-essentials delivery platform featuring a customer storefront, Razorpay checkout, inventory management, and an admin analytics dashboard. Runs locally via Docker Compose or a local Python environment.
 
 ---
 
@@ -28,10 +25,10 @@
 ## 🛠️ Tech Stack
 
 - **Backend:** Python 3.11+, Flask 3, Gunicorn
-- **Database & Cache:** PostgreSQL 16 (Neon / Docker), Redis (with in-memory fallback)
+- **Database & Cache:** PostgreSQL 16 (Docker), Redis (cache, rate limiting, distributed stock locks, and RQ queue)
 - **Frontend:** Jinja2 Templates, HTML5, CSS3, Vanilla JavaScript, Chart.js
 - **Payments & Background Jobs:** Razorpay API, RQ (Redis Queue)
-- **DevOps & Quality:** Docker, Docker Compose, Vercel, GitHub Actions, Pytest, Testcontainers, Ruff, Black
+- **DevOps & Quality:** Docker, Docker Compose, GitHub Actions, Pytest, Testcontainers, Ruff, Black
 
 ---
 
@@ -62,7 +59,7 @@ flowchart LR
 
 ---
 
-## 🚀 Setup & Running
+## 🚀 Run Locally
 
 ### Option 1: Docker Compose (Recommended — Windows, macOS & Linux)
 ```bash
@@ -71,59 +68,89 @@ cd Dailydrop
 cp .env.example .env      # Windows CMD: copy .env.example .env
 docker compose up --build
 ```
-- Storefront: `http://localhost:5000`
-- Health Check: `http://localhost:5000/healthz`
+**Local URLs & Ports:**
+- **Storefront:** `http://localhost:5000`
+- **Customer Login:** `http://localhost:5000/login`
+- **Admin Portal:** `http://localhost:5000/admin_login`
+- **Health Check:** `http://localhost:5000/healthz`
+- **PostgreSQL 16:** `localhost:5432` (`dailydrop` / `dailydrop_dev_password`)
+- **Redis:** `localhost:6379`
 
 ### Option 2: Local Python Setup (Windows, macOS & Linux)
 ```bash
 git clone https://github.com/Spidey173/Dailydrop.git
 cd Dailydrop
 
-# 1. Create & activate virtual environment
-python -m venv venv
+# 1. Start PostgreSQL 16 & Redis locally (or via Docker: docker compose up -d postgres redis)
+# If running local PostgreSQL, create the dailydrop role and database once:
+psql -U postgres -c "CREATE USER dailydrop WITH PASSWORD 'dailydrop_dev_password';"
+psql -U postgres -c "CREATE DATABASE dailydrop OWNER dailydrop;"
+
+# 2. Create & activate virtual environment
+python3 -m venv venv
 # macOS / Linux:  source venv/bin/activate
 # Windows (CMD):  venv\Scripts\activate.bat
 # Windows (PS):   .\venv\Scripts\Activate.ps1
 
-# 2. Install dependencies & configure env
+# 3. Install dependencies & configure env
 pip install -r requirements.txt -r requirements-dev.txt
 cp .env.example .env      # Windows CMD: copy .env.example .env
 
-# 3. Migrate, seed, and start server
-python -m migrations.runner
-python seed.py
-python app.py
+# 4. Migrate, seed, and start server
+python3 -m migrations.runner
+python3 seed.py
+python3 app.py
 ```
 
 > _On macOS/Linux, you can also use `make migrate`, `make seed`, and `make run`._
+
+### Optional: Synthetic Analytics Demo Data
+The app starts with only the seeded catalog and demo accounts. To populate deterministic synthetic orders for the SQL analytics suite (never run automatically at startup):
+```bash
+# Populate 1,500 synthetic users (@demo.dailydrop.local) and 6,025 orders (idempotent)
+python analytics/generate_demo_data.py
+
+# Run all 6 SQL analytics queries and regenerate analytics/ANALYSIS_RESULTS.md
+python analytics/run_analytics.py
+
+# Remove ONLY the marked @demo.dailydrop.local synthetic rows (preserves real/admin accounts)
+python analytics/generate_demo_data.py --reset
+```
 
 ### Environment Variables
 See [`.env.example`](.env.example) for all supported keys:
 - `DATABASE_URL` — PostgreSQL connection string
 - `SECRET_KEY` — Flask session & CSRF secret
 - `FLASK_ENV` — `development`, `testing`, or `production`
-- `REDIS_URL` / `REDIS_ENABLED` — Optional Redis connection (falls back to in-memory if unavailable)
-- `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` — Optional Razorpay credentials
+- `REDIS_URL` — Redis connection string (required in development and production)
+- `SESSION_COOKIE_SECURE` — `false` by default for local HTTP
+- `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` — Optional Razorpay API credentials
+- `RAZORPAY_WEBHOOK_SECRET` — Required in production; must be distinct from `RAZORPAY_KEY_SECRET` (no fallback)
 
 ---
 
 ## 🧪 Testing & Linting
 
+Run `pytest -q` (requires Docker running for Testcontainers) to execute the full automated test suite:
+
 ```bash
-# Install dev & test dependencies (includes pytest, testcontainers, ruff, black)
+# Install dev & test dependencies (includes pytest, testcontainers, ruff, black, mypy)
 pip install -r requirements-dev.txt
 
-# Run full Pytest suite (110 tests; requires Docker running on Windows/macOS/Linux)
-pytest -v
+# Run full Pytest suite (requires Docker running for Testcontainers)
+pytest -q
 
-# Run Ruff linter & Black formatter (works on all OS; or `make lint` / `make format` on macOS/Linux)
+# Run Ruff linter, Black formatter, and mypy type check
 ruff check .
-black .
+black --check .
+mypy core/ services/ repositories/
 ```
 
 ---
 
-## 🔑 Demo Credentials
+## 🔑 Demo Credentials (LOCAL DEMO ONLY)
+
+> **LOCAL DEMO ONLY:** These seeded demo accounts are strictly for local development and Docker Compose demos. Under `FLASK_ENV=production`, `seed.py` refuses hardcoded demo passwords and requires unique `ADMIN_INITIAL_PASSWORD` and `DEMO_USER_PASSWORD` environment variables.
 
 | Role | Email | Password | Login Path |
 | :--- | :--- | :--- | :--- |
@@ -136,19 +163,22 @@ black .
 
 ```text
 Dailydrop/
-├── api/index.py          # Vercel serverless entry point
-├── app.py                # Flask application factory & WSGI entry point
+├── app.py                # Flask application factory & Gunicorn WSGI entry point
+├── seed.py               # Idempotent database seeder (users & catalog products)
+├── tasks.py              # RQ asynchronous background task definitions
 ├── worker.py             # RQ background worker
-├── core/                 # Config, database pool, extensions, utilities
+├── core/                 # Config, database pool, cache codec, extensions, utilities
 ├── blueprints/           # Route controllers (auth, products, cart, wishlist, admin, main)
 ├── services/             # Business logic (checkout, orders, payments, inventory, outbox, Redis)
 ├── repositories/         # PostgreSQL data access & analytics queries
-├── migrations/           # Versioned SQL schema migrations
-├── seeds/                # Canonical 241-item catalog & seed script
+├── migrations/           # Versioned SQL schema migrations & runner
+├── seeds/                # Canonical 241-item catalog JSON (products.json)
+├── dev_tools/            # Local traffic simulator for admin demo pulses
 ├── scripts/              # Helper scripts (run.sh, run_tests.sh)
 ├── analytics/            # Offline BI scripts, SQL queries, CSVs, notebook
 ├── static/ & templates/  # Frontend assets & Jinja2 HTML templates
-├── tests/                # 122 automated Pytest tests
+├── tests/                # Automated Pytest suite (Run `pytest -q`)
+├── docker-compose.yml    # Local PostgreSQL 16, Redis, web, migrate & worker stack
 ├── Makefile              # Common run, test, lint, format, and audit commands
 └── pyproject.toml        # Project metadata, Ruff, Black, and coverage configuration
 ```

@@ -8,11 +8,21 @@ Implements the Transactional Outbox Pattern to guarantee 100% reliable event dis
 """
 
 import json
-import uuid
 import logging
-from typing import Dict, Any, List
+import time
+import uuid
+from typing import Any, Dict, List, Optional
+
+import psycopg2
+from psycopg2 import errors as pg_errors
 
 logger = logging.getLogger(__name__)
+
+_TRANSIENT_PG_ERRORS = (
+    psycopg2.OperationalError,
+    pg_errors.SerializationFailure,
+    pg_errors.DeadlockDetected,
+)
 
 
 class OutboxService:
@@ -21,9 +31,13 @@ class OutboxService:
     @staticmethod
     def record_event(
         cursor: Any, event_type: str, aggregate_type: str, aggregate_id: Any, payload: Dict[str, Any]
-    ) -> str:
+    ) -> Optional[str]:
         """
         Record an event atomically within an existing database transaction cursor.
+
+        For REFUND_REQUIRED events, uses ON CONFLICT DO NOTHING against the partial unique
+        index on (aggregate_id) so duplicate refund requests for the same payment are
+        idempotently ignored.
 
         Args:
             cursor: Active database cursor with an open transaction.
@@ -33,10 +47,32 @@ class OutboxService:
             payload: Event data dictionary.
 
         Returns:
-            str: Generated unique event ID.
+            Optional[str]: Generated unique event ID if a row was inserted, or None if
+                a REFUND_REQUIRED row for this aggregate_id already existed.
         """
         event_id = f"evt_{uuid.uuid4().hex}"
         payload_json = json.dumps(payload, default=str)
+
+        if event_type == "REFUND_REQUIRED":
+            cursor.execute(
+                """
+                INSERT INTO outbox_events (event_id, event_type, aggregate_type, aggregate_id, payload, status)
+                VALUES (%s, %s, %s, %s, %s, 'PENDING')
+                ON CONFLICT (aggregate_id) WHERE event_type = 'REFUND_REQUIRED' DO NOTHING
+                RETURNING event_id
+                """,
+                (event_id, event_type, aggregate_type, str(aggregate_id), payload_json),
+            )
+            inserted_row = cursor.fetchone()
+            if not inserted_row:
+                logger.info(
+                    f"Transactional Outbox: REFUND_REQUIRED already queued for {aggregate_type} #{aggregate_id}; skipping duplicate"
+                )
+                return None
+            logger.debug(
+                f"Transactional Outbox: Recorded {event_type} for {aggregate_type} #{aggregate_id} ({event_id})"
+            )
+            return event_id
 
         cursor.execute(
             """
@@ -54,61 +90,50 @@ class OutboxService:
         from core.database import get_db_connection
         from psycopg2.extras import RealDictCursor
 
-        try:
-            with get_db_connection() as conn:
-                with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                    try:
-                        # Attempt PostgreSQL row-level lock skipping
-                        cursor.execute(
-                            """
-                            SELECT * FROM outbox_events
-                            WHERE status = 'PENDING'
-                            ORDER BY created_at ASC
-                            LIMIT %s
-                            FOR UPDATE SKIP LOCKED
-                            """,
-                            (limit,),
-                        )
-                    except Exception:
-                        conn.rollback()
-                        cursor.execute(
-                            """
-                            SELECT * FROM outbox_events
-                            WHERE status = 'PENDING'
-                            ORDER BY created_at ASC
-                            LIMIT %s
-                            """,
-                            (limit,),
-                        )
-                    rows = cursor.fetchall()
-                    events = []
-                    for row in rows:
-                        ev = dict(row)
-                        if isinstance(ev.get("payload"), str):
-                            try:
-                                ev["payload"] = json.loads(ev["payload"])
-                            except Exception:
-                                pass
-                        events.append(ev)
-                    return events
-        except Exception as e:
-            logger.error(f"Error fetching pending outbox events: {e}")
-            return []
+        with get_db_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+                cursor.execute(
+                    """
+                    SELECT * FROM outbox_events
+                    WHERE status = 'PENDING'
+                    ORDER BY created_at ASC
+                    LIMIT %s
+                    FOR UPDATE SKIP LOCKED
+                    """,
+                    (limit,),
+                )
+                rows = cursor.fetchall()
+                events = []
+                for row in rows:
+                    ev = dict(row)
+                    if isinstance(ev.get("payload"), str):
+                        try:
+                            ev["payload"] = json.loads(ev["payload"])
+                        except Exception:
+                            pass
+                    events.append(ev)
+                return events
 
     @classmethod
-    def claim_pending_events(cls, limit: int = 50) -> List[Dict[str, Any]]:
+    def claim_pending_events(
+        cls,
+        limit: int = 50,
+        max_attempts: int = 3,
+        backoff_base_seconds: float = 0.05,
+    ) -> List[Dict[str, Any]]:
         """
         Atomically claim pending outbox events for execution by transitioning status
         to 'IN_PROGRESS' within the SAME database transaction before row locks are released.
-        Guarantees that multiple concurrent workers never process the same event twice.
+        Uses PostgreSQL FOR UPDATE SKIP LOCKED exclusively (never falls back to an unlocked query).
+        Retries the same locked query with bounded backoff on transient psycopg2 errors.
         """
-        from core.database import get_db_connection
+        from core.database import DatabaseError, get_db_connection
         from psycopg2.extras import RealDictCursor
 
-        try:
-            with get_db_connection() as conn:
-                with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                    try:
+        for attempt in range(1, max_attempts + 1):
+            try:
+                with get_db_connection() as conn:
+                    with conn.cursor(cursor_factory=RealDictCursor) as cursor:
                         cursor.execute(
                             """
                             SELECT * FROM outbox_events
@@ -120,46 +145,53 @@ class OutboxService:
                             """,
                             (limit,),
                         )
-                    except Exception:
-                        conn.rollback()
+                        rows = cursor.fetchall()
+                        if not rows:
+                            return []
+
+                        event_ids = [r["event_id"] if isinstance(r, dict) else r[1] for r in rows]
+                        format_strings = ",".join(["%s"] * len(event_ids))
                         cursor.execute(
-                            """
-                            SELECT * FROM outbox_events
-                            WHERE status = 'PENDING'
-                               OR (status = 'IN_PROGRESS' AND claimed_at < NOW() - INTERVAL '10 minutes')
-                            ORDER BY created_at ASC
-                            LIMIT %s
+                            f"""
+                            UPDATE outbox_events
+                            SET status = 'IN_PROGRESS', claimed_at = CURRENT_TIMESTAMP
+                            WHERE event_id IN ({format_strings})
                             """,
-                            (limit,),
+                            tuple(event_ids),
                         )
-                    rows = cursor.fetchall()
-                    if not rows:
-                        return []
 
-                    event_ids = [r["event_id"] if isinstance(r, dict) else r[1] for r in rows]
-                    format_strings = ",".join(["%s"] * len(event_ids))
-                    cursor.execute(
-                        f"""
-                        UPDATE outbox_events
-                        SET status = 'IN_PROGRESS', claimed_at = CURRENT_TIMESTAMP
-                        WHERE event_id IN ({format_strings})
-                        """,
-                        tuple(event_ids),
+                        events = []
+                        for row in rows:
+                            ev = dict(row)
+                            if isinstance(ev.get("payload"), str):
+                                try:
+                                    ev["payload"] = json.loads(ev["payload"])
+                                except Exception:
+                                    pass
+                            events.append(ev)
+                        return events
+            except _TRANSIENT_PG_ERRORS as exc:
+                if attempt >= max_attempts:
+                    logger.error(f"Transient PostgreSQL error claiming outbox events after {attempt} attempts: {exc}")
+                    raise
+                delay = backoff_base_seconds * (2 ** (attempt - 1))
+                logger.warning(
+                    f"Transient PostgreSQL error claiming outbox events (attempt {attempt}/{max_attempts}); "
+                    f"retrying locked query in {delay:.2f}s: {exc}"
+                )
+                time.sleep(delay)
+            except DatabaseError as exc:
+                if isinstance(exc.__cause__, _TRANSIENT_PG_ERRORS) and attempt < max_attempts:
+                    delay = backoff_base_seconds * (2 ** (attempt - 1))
+                    logger.warning(
+                        f"Transient database error claiming outbox events (attempt {attempt}/{max_attempts}); "
+                        f"retrying locked query in {delay:.2f}s: {exc}"
                     )
-
-                    events = []
-                    for row in rows:
-                        ev = dict(row)
-                        if isinstance(ev.get("payload"), str):
-                            try:
-                                ev["payload"] = json.loads(ev["payload"])
-                            except Exception:
-                                pass
-                        events.append(ev)
-                    return events
-        except Exception as e:
-            logger.error(f"Error claiming outbox events: {e}")
-            return []
+                    time.sleep(delay)
+                    continue
+                logger.error(f"Database error claiming outbox events: {exc}")
+                raise
+        return []
 
     @staticmethod
     def mark_processed(event_id: str) -> bool:

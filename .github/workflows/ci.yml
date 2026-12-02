@@ -35,6 +35,10 @@ jobs:
           ruff check .
           black --check .
 
+      - name: Static Type Check (mypy)
+        run: |
+          mypy core/ services/ repositories/
+
       - name: Dependency Vulnerability Audit
         run: |
           pip-audit -r requirements.txt

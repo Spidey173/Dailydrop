@@ -8,6 +8,8 @@ import logging
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
+import psycopg2
+from psycopg2 import errors as pg_errors
 from services.currency_service import CurrencyService
 
 logger = logging.getLogger(__name__)
@@ -24,6 +26,9 @@ class ValidationResult(tuple):
     while carrying pre-fetched item_stocks and item_names to avoid N+1 queries.
     """
 
+    item_stocks: Dict[int, Any]
+    item_names: Dict[int, str]
+
     def __new__(
         cls, valid, err, resolved_items, item_quantities, authoritative_total, item_stocks=None, item_names=None
     ):
@@ -38,16 +43,18 @@ class CatalogValidationService:
 
     @classmethod
     def validate_and_resolve_cart(
-        cls, cursor: Any, items_list: List[Dict[str, Any]]
+        cls, cursor: Any, items_list: List[Dict[str, Any]], use_snapshot_prices: bool = False
     ) -> Tuple[bool, Optional[str], List[Dict[str, Any]], Dict[int, int], float]:
         """
         Inspect cart items and strictly resolve against real catalog products using Decimal calculations.
         Batches product ID lookups using product_id = ANY(%s) to eliminate N+1 queries.
+        When use_snapshot_prices=True (used for verified pending_orders snapshots), honors the
+        price captured at checkout creation instead of overwriting with live catalog prices.
         Returns:
             ValidationResult compatible with (success, error_message, resolved_items, item_quantities, authoritative_total)
         """
         resolved_items = []
-        item_quantities = defaultdict(int)
+        item_quantities: Dict[int, int] = defaultdict(int)
         item_stocks = {}
         item_names = {}
 
@@ -75,6 +82,13 @@ class CatalogValidationService:
                 for r in cursor.fetchall():
                     pid_val = r["product_id"] if isinstance(r, dict) else r[0]
                     products_by_id[pid_val] = r
+            except (
+                psycopg2.OperationalError,
+                psycopg2.InterfaceError,
+                pg_errors.DeadlockDetected,
+                pg_errors.SerializationFailure,
+            ):
+                raise
             except Exception as db_err:
                 logger.error(f"Database error during batch product lookup: {db_err}")
                 return ValidationResult(False, "Database error during catalog lookup", [], {}, 0.0)
@@ -110,7 +124,11 @@ class CatalogValidationService:
             r_pid = prod_row["product_id"] if isinstance(prod_row, dict) else prod_row[0]
             r_name = prod_row["name"] if isinstance(prod_row, dict) else prod_row[1]
             raw_stock = prod_row.get("stock") if isinstance(prod_row, dict) else prod_row[2]
-            raw_price = prod_row.get("price") if isinstance(prod_row, dict) else prod_row[3]
+            raw_price = (
+                item.get("price")
+                if use_snapshot_prices and item.get("price") is not None
+                else (prod_row.get("price") if isinstance(prod_row, dict) else prod_row[3])
+            )
 
             item_stocks[r_pid] = raw_stock
             item_names[r_pid] = r_name

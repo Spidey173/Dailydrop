@@ -8,7 +8,6 @@ Provides:
 4. Graceful fallbacks when Redis is offline or unavailable.
 """
 
-import os
 import json
 import logging
 import time
@@ -68,12 +67,8 @@ class RedisService:
         Get Redis client without decode_responses=True.
         Required by queueing libraries (RQ/Celery) that handle binary payloads.
         """
-        if not getattr(Config, "REDIS_ENABLED", True):
-            return None
-
         redis_url = getattr(Config, "REDIS_URL", "").strip()
-        is_serverless = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
-        if not redis_url or (is_serverless and ("127.0.0.1" in redis_url or "localhost" in redis_url)):
+        if not redis_url:
             return None
 
         now = time.time()
@@ -108,12 +103,8 @@ class RedisService:
         Get or initialize the shared Redis client with connection pooling.
         Returns None gracefully if Redis is disabled or unreachable.
         """
-        if not getattr(Config, "REDIS_ENABLED", True):
-            return None
-
         redis_url = getattr(Config, "REDIS_URL", "").strip()
-        is_serverless = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
-        if not redis_url or (is_serverless and ("127.0.0.1" in redis_url or "localhost" in redis_url)):
+        if not redis_url:
             return None
 
         # Circuit-breaker cooldown if recently failed

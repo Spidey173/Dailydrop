@@ -31,7 +31,7 @@ class ContactService:
 
         is_valid, error_msg = validate_contact_data(name, email, subject, message)
         if not is_valid:
-            return False, error_msg, None
+            return False, error_msg or "Invalid contact submission", None
 
         try:
             with get_db_connection() as conn:

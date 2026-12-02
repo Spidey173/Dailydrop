@@ -8,6 +8,9 @@ import sys
 import os
 import json
 import logging
+
+# Ensure testing mode is active before any test module imports app.py
+os.environ["FLASK_ENV"] = "testing"
 from unittest.mock import MagicMock
 
 import pytest
@@ -81,7 +84,6 @@ def _setup_test_infrastructure(_postgres_container, _redis_container):
     redis_port = redis_ctr.get_exposed_port(6379)
     redis_url = f"redis://{redis_host}:{redis_port}/0"
     os.environ["REDIS_URL"] = redis_url
-    os.environ["REDIS_ENABLED"] = "true"
 
     # --- Initialize database module with real Postgres pool ---
     from core import database

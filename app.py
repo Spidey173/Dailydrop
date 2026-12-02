@@ -2,7 +2,7 @@
 Daily Drop E-Commerce Application.
 
 A Flask-based e-commerce platform for selling daily essentials and household items,
-backed by high-performance Neon PostgreSQL and structured with modular Blueprints.
+backed by PostgreSQL and structured with modular Blueprints.
 """
 
 import logging
@@ -10,11 +10,11 @@ import os
 import json
 import mimetypes
 import re
+import secrets
 import uuid
 from typing import Tuple, Optional
 from flask import Flask, g, render_template, request, redirect, url_for, flash, session
 from flask_wtf.csrf import CSRFError
-from werkzeug.middleware.proxy_fix import ProxyFix
 
 # Ensure standard image MIME types are registered
 mimetypes.add_type("image/webp", ".webp")
@@ -25,7 +25,7 @@ mimetypes.add_type("image/svg+xml", ".svg")
 
 
 from core.config import config_dict
-from core.database import init_database, DatabaseError
+from core.database import init_database
 from core.extensions import csrf, limiter
 from blueprints import register_blueprints
 from core.utils import configure_structured_logging
@@ -43,9 +43,6 @@ def create_app(config_name: Optional[str] = None) -> Flask:
     """
     app = Flask(__name__)
 
-    # Mount ProxyFix to properly handle X-Forwarded-Proto, X-Forwarded-For behind reverse proxies (Vercel)
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
-
     env = config_name or os.getenv("FLASK_ENV", "development")
     config_cls = config_dict.get(env, config_dict["default"])
     app.config.from_object(config_cls)
@@ -53,37 +50,12 @@ def create_app(config_name: Optional[str] = None) -> Flask:
     # Use JSON logging in production; plain text in debug/development
     configure_structured_logging(json_format=not app.debug)
 
-    # Dynamic secure session cookie: secure only over https or when VERCEL is set, never over plain http
-    class DynamicSessionInterface(app.session_interface.__class__):
-        def get_cookie_secure(self, app):
-            if bool(os.getenv("VERCEL")):
-                return True
-            explicit = app.config.get("SESSION_COOKIE_SECURE")
-            if explicit is False:
-                return False
-            try:
-                return request.is_secure
-            except Exception:
-                return bool(explicit)
-
-    app.session_interface = DynamicSessionInterface()
-
     # Validate configuration (fails fast in production if required secrets/configs are missing)
     config_cls.validate_config(env)
 
-    # Initialize extensions
+    # Initialize extensions (rate limiter uses Redis outside testing and fails fast if unavailable)
     csrf.init_app(app)
-    try:
-        limiter.init_app(app)
-    except Exception as limiter_err:
-        logger.warning(
-            f"Rate limiter failed to initialize with storage ({limiter_err}). Falling back to in-memory storage."
-        )
-        try:
-            limiter._storage_uri = "memory://"
-            limiter.init_app(app)
-        except Exception:
-            pass
+    limiter.init_app(app)
 
     # Register template filters
     @app.template_filter("from_json_or_list")
@@ -138,6 +110,14 @@ def create_app(config_name: Optional[str] = None) -> Flask:
         flash("Your form session expired. Please try logging in again.", "error")
         return redirect(request.referrer or url_for("auth.login"))
 
+    @app.errorhandler(413)
+    def request_entity_too_large(e):
+        """Handle oversized file uploads exceeding MAX_CONTENT_LENGTH / MAX_FILE_SIZE."""
+        max_mb = max(1, int(app.config.get("MAX_FILE_SIZE", 5 * 1024 * 1024)) // (1024 * 1024))
+        msg = f"Uploaded file is too large. Maximum allowed size is {max_mb} MB."
+        logger.warning(f"413 Request Entity Too Large: {e}")
+        return {"success": False, "error": msg, "message": msg}, 413
+
     @app.errorhandler(429)
     def ratelimit_handler(e):
         """Handle rate limit error smoothly."""
@@ -157,12 +137,13 @@ def create_app(config_name: Optional[str] = None) -> Flask:
 
     @app.before_request
     def assign_request_id():
-        """Read a validated X-Request-ID from incoming headers or generate a UUID4."""
+        """Read a validated X-Request-ID from incoming headers or generate a UUID4, and generate a CSP nonce."""
         incoming = (request.headers.get("X-Request-ID") or "").strip()
         if incoming and _REQUEST_ID_RE.match(incoming):
             g.request_id = incoming
         else:
             g.request_id = str(uuid.uuid4())
+        g.csp_nonce = secrets.token_urlsafe(16)
 
     @app.after_request
     def attach_request_id_header(response):
@@ -175,34 +156,36 @@ def create_app(config_name: Optional[str] = None) -> Flask:
     def set_security_headers_and_auth_cookie(response):
         """Synchronize client-side cookie with session state and apply defensive security headers."""
         if request.path.startswith("/static/"):
-            # Ultra-fast Edge CDN & Browser caching for static assets (images, css, js, fonts)
-            response.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
-            # Remove any cookie or session variation on static assets so Vercel CDN caches at the edge
+            # Browser caching for static assets (images, css, js, fonts)
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
             response.headers.pop("Set-Cookie", None)
             response.headers.pop("Vary", None)
             return response
 
-        is_secure = bool(os.getenv("VERCEL")) or request.is_secure
-        cookie_secure = bool(app.config.get("SESSION_COOKIE_SECURE", False) and is_secure)
+        cookie_secure = bool(app.config.get("SESSION_COOKIE_SECURE", False))
         if "user_id" in session:
             response.set_cookie("is_logged_in", "true", samesite="Lax", secure=cookie_secure, path="/")
         else:
             response.set_cookie("is_logged_in", "false", samesite="Lax", secure=cookie_secure, path="/")
 
         # Defensive HTTP Security Headers
+        nonce = getattr(g, "csp_nonce", "")
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://checkout.razorpay.com; "
-            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.googleapis.com; "
-            "font-src 'self' data: https://cdnjs.cloudflare.com https://fonts.gstatic.com; "
-            "img-src 'self' data: https://images.unsplash.com https://*.razorpay.com; "
+            f"script-src 'self' 'nonce-{nonce}' https://checkout.razorpay.com; "
+            f"style-src 'self' 'nonce-{nonce}'; "
+            "style-src-attr 'unsafe-inline'; "
+            "img-src 'self' data: https:; "
+            "font-src 'self' data:; "
             "connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com https://lumberjack-cx.razorpay.com; "
-            "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; "
+            "frame-src https://api.razorpay.com https://checkout.razorpay.com; "
             "object-src 'none'; "
-            "base-uri 'self'"
+            "base-uri 'self'; "
+            "form-action 'self'; "
+            "frame-ancestors 'none'"
         )
         if not app.debug and not app.testing:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
@@ -214,44 +197,30 @@ def create_app(config_name: Optional[str] = None) -> Flask:
             "is_logged_in": bool("user_id" in session),
             "current_user_name": session.get("name", ""),
             "current_user_role": session.get("user_role", ""),
+            "csp_nonce": getattr(g, "csp_nonce", ""),
         }
 
     # Register all modular blueprints
     register_blueprints(app)
 
-    # Initialize database on startup
-    with app.app_context():
-        try:
+    # Initialize database and verify Redis on startup (skipped in testing; conftest wires Testcontainers)
+    if not app.testing:
+        with app.app_context():
             init_database()
-            logger.info("Neon PostgreSQL Database initialized successfully")
-        except DatabaseError as e:
-            logger.error(f"Failed to initialize Neon PostgreSQL database: {e}")
+            logger.info("PostgreSQL database initialized successfully")
 
-        # Check Redis connection or report in-memory fallback
-        if app.config.get("REDIS_ENABLED", False):
-            try:
-                from services.redis_service import RedisService
+            from services.redis_service import RedisService
 
-                if RedisService.is_available():
-                    logger.info("Redis cache and inventory reservation connected successfully.")
-                else:
-                    logger.warning(
-                        "Redis is enabled but unreachable; falling back gracefully to in-memory fallback cache/reservations."
-                    )
-            except Exception as _r_err:
-                logger.warning(f"Redis check encountered error: {_r_err}; continuing with in-memory fallback.")
-        else:
-            logger.info("Redis is disabled; using in-memory fallback cache/reservations.")
+            if RedisService.is_available():
+                logger.info("Redis cache and inventory reservation connected successfully.")
+            else:
+                raise RuntimeError("Redis is required for DailyDrop but is unreachable. Check REDIS_URL.")
 
     return app
 
 
-# Default app instance for WSGI / CLI execution
-try:
-    app = create_app()
-except Exception as _app_err:
-    logger.warning(f"Default app initialization deferred: {_app_err}")
-    app = None
+# Default app instance for Gunicorn / CLI execution (fails fast on misconfiguration)
+app = create_app()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", os.environ.get("FLASK_RUN_PORT", 5000)))

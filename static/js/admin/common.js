@@ -2,6 +2,37 @@
  * Admin Dashboard Common Utilities, Exports, Telemetry Pulse & Toast Engine
  */
 
+function getAdminCsrfToken() {
+    return (
+        document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ||
+        window.CSRF_TOKEN ||
+        ''
+    );
+}
+
+function csrfFetch(url, options = {}) {
+    const opts = Object.assign({}, options);
+    const token = getAdminCsrfToken();
+    const method = (opts.method || 'GET').toUpperCase();
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+        if (opts.headers instanceof Headers) {
+            if (!opts.headers.has('X-CSRFToken')) {
+                opts.headers.set('X-CSRFToken', token);
+            }
+        } else if (Array.isArray(opts.headers)) {
+            const hasHeader = opts.headers.some(([k]) => String(k).toLowerCase() === 'x-csrftoken');
+            if (!hasHeader) {
+                opts.headers = [...opts.headers, ['X-CSRFToken', token]];
+            }
+        } else {
+            opts.headers = Object.assign({ 'X-CSRFToken': token }, opts.headers || {});
+        }
+    }
+    return fetch(url, opts);
+}
+
+window.csrfFetch = csrfFetch;
+
 function getAdminStats() {
     try {
         const el = document.getElementById('admin-stats-data');
@@ -23,11 +54,26 @@ function getAdminStats() {
                 const stats = getAdminStats();
             let csv = 'DailyDrop Executive Business Intelligence Dossier\n';
                 csv += 'Exported Timestamp,' + new Date().toISOString() + '\n';
-                csv += 'Database Source,PostgreSQL (Neon Serverless Cloud)\n\n';
+                csv += 'Database Source,PostgreSQL 16\n\n';
+
+                const totalSlaOrders = citySla.reduce((acc, c) => acc + (Number(c.orders) || 0), 0);
+                let overallSlaLabel = 'N/A';
+                if (totalSlaOrders > 0) {
+                    const weightedSla =
+                        citySla.reduce(
+                            (acc, c) => acc + (Number(c.sla_pct) || 0) * (Number(c.orders) || 0),
+                            0
+                        ) / totalSlaOrders;
+                    overallSlaLabel = `${weightedSla.toFixed(1)}%`;
+                } else if (citySla.length > 0) {
+                    const avgSla =
+                        citySla.reduce((acc, c) => acc + (Number(c.sla_pct) || 0), 0) / citySla.length;
+                    overallSlaLabel = `${avgSla.toFixed(1)}%`;
+                }
 
                 csv += '=== SECTION 1: EXECUTIVE KPI SUMMARY ===\n';
                 csv += 'Total Revenue (GMV),Fulfilled Deliveries,Registered Customers,Average Order Value (AOV),10-Min SLA On-Time\n';
-                csv += '₹${stats.total_revenue || 0},${stats.total_orders || 0},${stats.total_users || 0},₹${stats.avg_order_value || 0},97.9%\n\n';
+                csv += `₹${stats.total_revenue || 0},${stats.total_orders || 0},${stats.total_users || 0},₹${stats.avg_order_value || 0},${overallSlaLabel}\n\n`;
 
                 csv += '=== SECTION 2: DARKSTORE CITY MICRO-FULFILLMENT SLA ===\n';
                 csv += 'City Hub,Fulfilled Orders,AOV (INR),Avg Delivery Duration (Mins),10-Min SLA On-Time Pct\n';
@@ -89,7 +135,7 @@ function getAdminStats() {
             const payload = {
                     title: 'DailyDrop Executive Telemetry & BI Dataset',
                     exported_at: new Date().toISOString(),
-                    database: 'PostgreSQL Neon Serverless',
+                    database: 'PostgreSQL 16',
                     kpi_summary: {
                         total_revenue: stats.total_revenue || 0,
                         total_orders: stats.total_orders || 0,
@@ -132,12 +178,10 @@ function getAdminStats() {
             }
 
             try {
-                const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
-                const res = await fetch('/api/v1/admin/traffic/pulse', {
+                const res = await csrfFetch('/api/v1/admin/traffic/pulse', {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRFToken': csrfToken || ''
+                        'Content-Type': 'application/json'
                     },
                     body: JSON.stringify({ count: 1 })
                 });

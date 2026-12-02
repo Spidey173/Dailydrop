@@ -1,7 +1,7 @@
 -- =============================================================================
 -- DailyDrop SQL Analytics Suite: 04. Market Basket Analysis & Product Affinities
 -- Identifies items frequently co-purchased together in the same cart transaction.
--- Target Engine: Neon PostgreSQL
+-- Target Engine: PostgreSQL
 -- =============================================================================
 
 WITH order_pairs AS (

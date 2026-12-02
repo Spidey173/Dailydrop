@@ -28,7 +28,7 @@ class AuthService:
 
         is_valid, error_msg = validate_user_input(name, email, password)
         if not is_valid:
-            return False, error_msg, None
+            return False, error_msg or "Invalid registration input", None
 
         email_user = email.lower().split("@")[0] if "@" in email else email.lower()
         if (

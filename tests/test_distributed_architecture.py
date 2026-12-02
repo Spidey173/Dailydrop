@@ -37,7 +37,6 @@ def test_redis_service_unmocked_methods_have_no_name_error():
     from core.config import Config
     from services.redis_service import RedisService
 
-    orig_enabled = Config.REDIS_ENABLED
     orig_url = Config.REDIS_URL
     orig_client = RedisService._client
     orig_raw_client = RedisService._raw_client
@@ -50,7 +49,6 @@ def test_redis_service_unmocked_methods_have_no_name_error():
         RedisService._pool = None
         RedisService._raw_pool = None
         RedisService._last_failure_time = 0.0
-        Config.REDIS_ENABLED = True
         Config.REDIS_URL = "redis://127.0.0.1:9999/0"
 
         # Pointed at unreachable port; must return None or fail with connection error, NEVER NameError
@@ -66,7 +64,6 @@ def test_redis_service_unmocked_methods_have_no_name_error():
         RedisService._pool = orig_pool
         RedisService._raw_pool = orig_raw_pool
         RedisService._last_failure_time = orig_fail
-        Config.REDIS_ENABLED = orig_enabled
         Config.REDIS_URL = orig_url
 
 
@@ -317,3 +314,53 @@ class TestTransactionalOutboxAndAsyncQueue:
         # Stale event MUST be re-claimed; fresh event MUST NOT be re-claimed
         assert stale_event_id in claimed_ids, "Stale IN_PROGRESS event was not re-claimed!"
         assert fresh_event_id not in claimed_ids, "Fresh IN_PROGRESS event was incorrectly re-claimed!"
+
+    def test_concurrent_outbox_claim_no_double_processing(self):
+        """
+        Verify two concurrent workers claiming from the same pending outbox set
+        never receive the same event (FOR UPDATE SKIP LOCKED with no unlocked fallback).
+        """
+        import threading
+
+        inserted_ids = []
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                for i in range(12):
+                    ev_id = OutboxService.record_event(
+                        cursor=cursor,
+                        event_type="ORDER_CREATED",
+                        aggregate_type="order",
+                        aggregate_id=f"conc_{i}_{uuid.uuid4().hex[:6]}",
+                        payload={"idx": i},
+                    )
+                    inserted_ids.append(ev_id)
+
+        worker_claims = [[], []]
+        errors = []
+        barrier = threading.Barrier(2)
+
+        def worker(idx: int):
+            try:
+                barrier.wait(timeout=5)
+                while True:
+                    claimed = OutboxService.claim_pending_events(limit=4)
+                    if not claimed:
+                        break
+                    worker_claims[idx].extend(e["event_id"] for e in claimed)
+            except Exception as exc:
+                errors.append(exc)
+
+        t1 = threading.Thread(target=worker, args=(0,))
+        t2 = threading.Thread(target=worker, args=(1,))
+        t1.start()
+        t2.start()
+        t1.join(timeout=15)
+        t2.join(timeout=15)
+
+        assert not errors, f"Concurrent workers raised unexpected errors: {errors}"
+        set_1 = set(worker_claims[0])
+        set_2 = set(worker_claims[1])
+        expected = set(inserted_ids)
+
+        assert set_1.isdisjoint(set_2), f"Double-claimed events detected: {set_1 & set_2}"
+        assert (set_1 | set_2) == expected, f"Missing or extra claimed events: expected {expected}, got {set_1 | set_2}"

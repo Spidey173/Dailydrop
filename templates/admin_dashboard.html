@@ -5,10 +5,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Daily Drop - Executive Data Analytics & Operations Command Center</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="/static/vendor/fonts/fonts.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css">
       <!-- Favicon -->
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='favicon-32x32.png') }}">
@@ -16,7 +14,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
   <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.ico') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <script>
+    <script nonce="{{ csp_nonce }}">
         window.CSRF_TOKEN = "{{ csrf_token() }}";
         if (typeof window !== 'undefined' && window.fetch) {
             const _origFetch = window.fetch;
@@ -37,7 +35,7 @@
             };
         }
     </script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="/static/vendor/chartjs/chart.umd.min.js"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
 </head>
 
@@ -57,13 +55,14 @@
     {% include 'admin/partials/scripts_data.html' %}
 
     <!-- Feature-Split Admin Scripts -->
+    <script src="{{ url_for('static', filename='js/admin/common.js') }}"></script>
     <script src="{{ url_for('static', filename='js/admin/tabs.js') }}"></script>
     <script src="{{ url_for('static', filename='js/admin/charts.js') }}"></script>
     <script src="{{ url_for('static', filename='js/admin/sqllab.js') }}"></script>
     <script src="{{ url_for('static', filename='js/admin/audience.js') }}"></script>
     <script src="{{ url_for('static', filename='js/admin/catalog.js') }}"></script>
     <script src="{{ url_for('static', filename='js/admin/inquiries.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/admin/common.js') }}"></script>
+  <script src="/static/js/csp-handlers.js" defer></script>
 </body>
 
 </html>

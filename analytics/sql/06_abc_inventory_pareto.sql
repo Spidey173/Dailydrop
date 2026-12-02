@@ -2,7 +2,7 @@
 -- DailyDrop SQL Analytics Suite: 06. ABC Inventory Classification (Pareto 80/20 Rule)
 -- Classifies catalog SKUs into Class A (Top 80% revenue), Class B (Next 15%),
 -- and Class C (Tail 5%) for inventory optimization and stockout prevention.
--- Target Engine: Neon PostgreSQL
+-- Target Engine: PostgreSQL
 -- =============================================================================
 
 WITH product_sales AS (

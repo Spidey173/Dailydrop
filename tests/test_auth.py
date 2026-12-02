@@ -153,15 +153,15 @@ def test_signup_and_login_session_persistence_dev_http():
         clear_user_cache(email)
 
 
-def test_signup_and_login_session_persistence_prod_https():
+def test_signup_and_login_session_persistence_prod_localhost():
     """
-    Regression Test: Ensure that in production-like config over HTTPS (Vercel),
-    signing up, logging in, and accessing protected pages preserves secure session cookies
+    Regression Test: Ensure that in production config over localhost HTTP (port 5000),
+    signing up, logging in, and accessing protected pages preserves session cookies
     without redirecting back to the login page.
     """
     app = create_app("testing")
     app.config["WTF_CSRF_ENABLED"] = False
-    app.config["SESSION_COOKIE_SECURE"] = True
+    app.config["SESSION_COOKIE_SECURE"] = False
     app.config["ENV"] = "production"
     client = app.test_client()
 
@@ -175,31 +175,31 @@ def test_signup_and_login_session_persistence_prod_https():
     clear_user_cache(email)
 
     try:
-        # 1. Signup with follow_redirects over HTTPS
+        # 1. Signup with follow_redirects over localhost HTTP
         signup_res = client.post(
             "/signup",
             data={"name": name, "email": email, "password": password},
-            base_url="https://dailydrop18.vercel.app",
+            base_url="http://localhost:5000",
             follow_redirects=True,
         )
         assert signup_res.status_code == 200
 
-        # 2. Login with follow_redirects over HTTPS
+        # 2. Login with follow_redirects over localhost HTTP
         login_res = client.post(
             "/login",
             data={"email": email, "password": password},
-            base_url="https://dailydrop18.vercel.app",
+            base_url="http://localhost:5000",
             follow_redirects=True,
         )
         assert login_res.status_code == 200
 
-        # 3. Access protected page /orders over HTTPS
-        orders_res = client.get("/orders", base_url="https://dailydrop18.vercel.app", follow_redirects=True)
+        # 3. Access protected page /orders over localhost HTTP
+        orders_res = client.get("/orders", base_url="http://localhost:5000", follow_redirects=True)
         assert orders_res.status_code == 200
         # Must NOT be redirected to /login
         assert "login" not in orders_res.headers.get("Location", "").lower()
         assert b"orders" in orders_res.data.lower()
-        with client.session_transaction(base_url="https://dailydrop18.vercel.app") as sess:
+        with client.session_transaction(base_url="http://localhost:5000") as sess:
             assert sess.get("user_id") is not None
             assert sess.get("email") == email
     finally:

@@ -268,7 +268,7 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                 except Exception:
                     pass
 
-                rfm_customers = []
+                rfm_customers: List[Dict[str, Any]] = []
                 try:
                     cursor.execute("""
                         WITH customer_aggregates AS (
