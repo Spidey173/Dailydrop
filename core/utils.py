@@ -90,21 +90,6 @@ def sanitize_string(value: str) -> str:
     return value.strip()[:500]  # Limit length
 
 
-def normalize_phone(phone: str) -> str:
-    """
-    Normalize phone number by removing non-digit characters.
-
-    Args:
-        phone: Phone number to normalize.
-
-    Returns:
-        Normalized phone number.
-    """
-    if not phone:
-        return ""
-    return re.sub(r"\D", "", phone)
-
-
 def validate_order_data(full_name: str, phone_number: str, address: str, products: list) -> Tuple[bool, Optional[str]]:
     """
     Validate order data.

@@ -59,3 +59,30 @@ def test_app_boots_against_empty_database_without_errors():
             assert c.get("/").status_code == 200
     finally:
         database._IS_DB_INITIALIZED = orig_initialized
+
+
+def test_repo_hygiene_docs_scripts_and_env_example():
+    """F11: verify Makefile lint includes mypy, scripts resolve repo root, .env.example & README are up to date."""
+    from pathlib import Path
+    import core.utils as utils_mod
+
+    root = Path(__file__).resolve().parent.parent
+    makefile = (root / "Makefile").read_text(encoding="utf-8")
+    assert "mypy core/ services/ repositories/" in makefile
+
+    run_sh = (root / "scripts" / "run.sh").read_text(encoding="utf-8")
+    assert '/.." && pwd' in run_sh
+
+    run_tests_sh = (root / "scripts" / "run_tests.sh").read_text(encoding="utf-8")
+    assert "76 automated tests" not in run_tests_sh
+    assert "SQLite" not in run_tests_sh
+
+    env_example = (root / ".env.example").read_text(encoding="utf-8")
+    assert "ANALYTICS_CACHE_TTL=" in env_example
+    assert "DB_TIMEOUT=" not in env_example
+
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert "LOCAL DEMO ONLY" in readme
+    assert "python3 -m migrations.runner" in readme
+
+    assert not hasattr(utils_mod, "normalize_phone")

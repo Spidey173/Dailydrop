@@ -74,7 +74,6 @@ class Config:
     DATABASE_URL = os.getenv("DATABASE_URL", "")
     DB_MIN_CONN = int(os.getenv("DB_MIN_CONN", 3))
     DB_MAX_CONN = int(os.getenv("DB_MAX_CONN", 15))
-    DB_TIMEOUT = 30
 
     # Redis Cache, Rate Limiting & Distributed Lock Settings (required locally)
     REDIS_URL = sanitize_redis_url(os.getenv("REDIS_URL", "").strip() or "redis://127.0.0.1:6379/0")
@@ -86,10 +85,6 @@ class Config:
     # Performance & Static asset caching
     SEND_FILE_MAX_AGE_DEFAULT = 43200  # 12 hours browser caching for static files
     TEMPLATES_AUTO_RELOAD = DEBUG
-
-    # Pagination
-    ITEMS_PER_PAGE = 12
-    ORDERS_PER_PAGE = 10
 
     # File uploads
     UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", "static/uploads")

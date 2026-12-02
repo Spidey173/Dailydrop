@@ -81,20 +81,25 @@ docker compose up --build
 git clone https://github.com/Spidey173/Dailydrop.git
 cd Dailydrop
 
-# 1. Create & activate virtual environment
-python -m venv venv
+# 1. Start PostgreSQL 16 & Redis locally (or via Docker: docker compose up -d postgres redis)
+# If running local PostgreSQL, create the dailydrop role and database once:
+psql -U postgres -c "CREATE USER dailydrop WITH PASSWORD 'dailydrop_dev_password';"
+psql -U postgres -c "CREATE DATABASE dailydrop OWNER dailydrop;"
+
+# 2. Create & activate virtual environment
+python3 -m venv venv
 # macOS / Linux:  source venv/bin/activate
 # Windows (CMD):  venv\Scripts\activate.bat
 # Windows (PS):   .\venv\Scripts\Activate.ps1
 
-# 2. Install dependencies & configure env
+# 3. Install dependencies & configure env
 pip install -r requirements.txt -r requirements-dev.txt
 cp .env.example .env      # Windows CMD: copy .env.example .env
 
-# 3. Migrate, seed, and start server
-python -m migrations.runner
-python seed.py
-python app.py
+# 4. Migrate, seed, and start server
+python3 -m migrations.runner
+python3 seed.py
+python3 app.py
 ```
 
 > _On macOS/Linux, you can also use `make migrate`, `make seed`, and `make run`._
@@ -143,7 +148,9 @@ mypy core/ services/ repositories/
 
 ---
 
-## 🔑 Demo Credentials
+## 🔑 Demo Credentials (LOCAL DEMO ONLY)
+
+> **LOCAL DEMO ONLY:** These seeded demo accounts are strictly for local development and Docker Compose demos. Under `FLASK_ENV=production`, `seed.py` refuses hardcoded demo passwords and requires unique `ADMIN_INITIAL_PASSWORD` and `DEMO_USER_PASSWORD` environment variables.
 
 | Role | Email | Password | Login Path |
 | :--- | :--- | :--- | :--- |
@@ -157,17 +164,21 @@ mypy core/ services/ repositories/
 ```text
 Dailydrop/
 ├── app.py                # Flask application factory & Gunicorn WSGI entry point
+├── seed.py               # Idempotent database seeder (users & catalog products)
+├── tasks.py              # RQ asynchronous background task definitions
 ├── worker.py             # RQ background worker
-├── core/                 # Config, database pool, extensions, utilities
+├── core/                 # Config, database pool, cache codec, extensions, utilities
 ├── blueprints/           # Route controllers (auth, products, cart, wishlist, admin, main)
 ├── services/             # Business logic (checkout, orders, payments, inventory, outbox, Redis)
 ├── repositories/         # PostgreSQL data access & analytics queries
-├── migrations/           # Versioned SQL schema migrations
-├── seeds/                # Canonical 241-item catalog & seed script
+├── migrations/           # Versioned SQL schema migrations & runner
+├── seeds/                # Canonical 241-item catalog JSON (products.json)
+├── dev_tools/            # Local traffic simulator for admin demo pulses
 ├── scripts/              # Helper scripts (run.sh, run_tests.sh)
 ├── analytics/            # Offline BI scripts, SQL queries, CSVs, notebook
 ├── static/ & templates/  # Frontend assets & Jinja2 HTML templates
 ├── tests/                # Automated Pytest suite (Run `pytest -q`)
+├── docker-compose.yml    # Local PostgreSQL 16, Redis, web, migrate & worker stack
 ├── Makefile              # Common run, test, lint, format, and audit commands
 └── pyproject.toml        # Project metadata, Ruff, Black, and coverage configuration
 ```

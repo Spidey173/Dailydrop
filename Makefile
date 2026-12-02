@@ -20,6 +20,7 @@ test:
 lint:
 	ruff check .
 	black --check .
+	mypy core/ services/ repositories/
 
 audit:
 	pip-audit -r requirements.txt
