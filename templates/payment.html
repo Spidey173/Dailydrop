@@ -24,6 +24,7 @@
   <!-- Razorpay Checkout SDK & Authoritative Catalog -->
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <script src="{{ url_for('static', filename='js/cart-helpers.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/payment-verify.js') }}"></script>
 
   <style nonce="{{ csp_nonce }}">
     body {
@@ -559,6 +560,7 @@
           <button type="submit" class="confirm-btn" id="confirmBtn">
             <i class="fas fa-lock me-2"></i> Pay & Place Order
           </button>
+          <div id="paymentStatusBanner" style="display: none; margin-top: 16px; padding: 16px; border-radius: 10px; border: 1px solid rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.1); color: #F3F4F6;"></div>
           <div style="font-size: 0.76rem; color: #64748B; margin-top: 12px; text-align: center; display: flex; align-items: center; justify-content: center; gap: 6px;">
             <i class="fas fa-shield-alt" style="color: #34D399;"></i>
             <span>Simulated checkout demonstration. Test mode active — no actual money is charged.</span>
@@ -675,6 +677,130 @@
         }
     }
 
+    function renderPaymentStatusBanner(outcome) {
+        const banner = document.getElementById('paymentStatusBanner');
+        if (!banner) return;
+        const ordersUrl = "{{ url_for('orders') }}";
+        const retryBtnHtml = outcome.retryable
+            ? '<button type="button" class="confirm-btn" data-action="retry-payment-verify" style="margin-top: 12px; padding: 10px 16px; font-size: 0.95rem;"><i class="fas fa-rotate-right me-2"></i> Retry Order Confirmation</button>'
+            : '';
+        const ordersLinkHtml = '<a href="' + ordersUrl + '" style="display: inline-block; margin-top: 10px; color: #34D399; font-weight: 700; text-decoration: underline;">Check My Orders</a>';
+
+        banner.innerHTML = '';
+        const titleEl = document.createElement('div');
+        titleEl.style.fontWeight = '800';
+        titleEl.style.marginBottom = '6px';
+        titleEl.textContent = outcome.title;
+
+        const msgEl = document.createElement('div');
+        msgEl.style.fontSize = '0.9rem';
+        msgEl.style.lineHeight = '1.5';
+        msgEl.textContent = outcome.message;
+
+        const actionsEl = document.createElement('div');
+        actionsEl.innerHTML = retryBtnHtml + '<div>' + ordersLinkHtml + '</div>';
+
+        banner.appendChild(titleEl);
+        banner.appendChild(msgEl);
+        banner.appendChild(actionsEl);
+        banner.style.display = 'block';
+    }
+
+    async function submitCapturedPaymentVerification(state, isDemoDismiss = false) {
+        const confirmBtn = document.getElementById('confirmBtn');
+        if (confirmBtn) {
+            confirmBtn.disabled = true;
+            confirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Confirming your order...';
+        }
+        state.pending = true;
+
+        try {
+            const csrfToken =
+                document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ||
+                window.CSRF_TOKEN ||
+                '';
+            const verifyResp = await fetch('/api/verify-payment', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Idempotency-Key': state.idempotencyKey,
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify(state.payload)
+            });
+
+            let verifyData = {};
+            try {
+                verifyData = await verifyResp.json();
+            } catch (_) {
+                verifyData = {};
+            }
+
+            const outcome = window.PaymentVerify.interpretVerifyResponse(
+                verifyResp.status,
+                verifyData,
+                state.payload.razorpay_payment_id
+            );
+
+            if (outcome.kind === 'success') {
+                state.pending = false;
+                localStorage.removeItem('cart');
+                const orderNum = verifyData.user_order_number || verifyData.order_id;
+                alert('🎉 Payment Successful! Order #' + orderNum + ' has been placed. Expected delivery in 10-15 mins.');
+                window.location.href = "{{ url_for('orders') }}";
+                return;
+            }
+
+            if (outcome.kind === 'retry') {
+                // Keep confirmBtn disabled and state.pending true so user retries the same payment rather than double-paying
+                renderPaymentStatusBanner(outcome);
+                if (confirmBtn) {
+                    confirmBtn.disabled = true;
+                    confirmBtn.innerHTML = '<i class="fas fa-clock me-2"></i> Awaiting Order Confirmation';
+                }
+                return;
+            }
+
+            if (outcome.kind === 'contact_support' || outcome.kind === 'refund_initiated') {
+                state.pending = false;
+                renderPaymentStatusBanner(outcome);
+                if (confirmBtn) {
+                    confirmBtn.disabled = true;
+                    confirmBtn.innerHTML = state.originalBtnHTML;
+                }
+                return;
+            }
+
+            state.pending = false;
+            if (!isDemoDismiss) {
+                renderPaymentStatusBanner(outcome);
+            }
+            if (confirmBtn) {
+                confirmBtn.disabled = false;
+                confirmBtn.innerHTML = state.originalBtnHTML;
+            }
+        } catch (err) {
+            console.error('Payment verification error:', err);
+            const fallbackOutcome = window.PaymentVerify.interpretVerifyResponse(
+                503,
+                { retryable: true },
+                state.payload.razorpay_payment_id
+            );
+            renderPaymentStatusBanner(fallbackOutcome);
+            if (confirmBtn) {
+                confirmBtn.disabled = true;
+                confirmBtn.innerHTML = '<i class="fas fa-clock me-2"></i> Awaiting Order Confirmation';
+            }
+        }
+    }
+
+    window.retryPaymentVerification = async function () {
+        if (!window.__paymentVerificationState || !window.__paymentVerificationState.payload) {
+            return;
+        }
+        await submitCapturedPaymentVerification(window.__paymentVerificationState, false);
+    };
+
     async function placeOrder(event) {
         event.preventDefault();
 
@@ -784,84 +910,51 @@
                         color: "#0c831f"
                     },
                     handler: async function (response) {
-                        confirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Verifying Cryptographic Signature...';
-                        try {
-                            const verifyResp = await fetch('/api/verify-payment', {
-                                method: 'POST',
-                                headers: {
-                                    'Content-Type': 'application/json',
-                                    'Idempotency-Key': checkoutIdempotencyKey,
-                                    'X-CSRFToken': '{{ csrf_token() }}'
-                                },
-                                body: JSON.stringify({
-                                    razorpay_order_id: response.razorpay_order_id,
-                                    razorpay_payment_id: response.razorpay_payment_id,
-                                    razorpay_signature: response.razorpay_signature,
-                                    full_name: fullName,
-                                    phone_number: phone,
-                                    address: address,
-                                    city: city,
-                                    products: cart
-                                })
-                            });
-
-                            const verifyData = await verifyResp.json();
-                            if (verifyData.success) {
-                                localStorage.removeItem('cart');
-                                const orderNum = verifyData.user_order_number || verifyData.order_id;
-                                alert('🎉 Payment Successful! Order #' + orderNum + ' has been placed. Expected delivery in 10-15 mins.');
-                                window.location.href = "{{ url_for('orders') }}";
-                            } else {
-                                alert('Payment verification failed: ' + (verifyData.message || 'Please contact support.'));
-                                confirmBtn.disabled = false;
-                                confirmBtn.innerHTML = originalBtnHTML;
-                            }
-                        } catch (err) {
-                            console.error('Payment verification error:', err);
-                            alert('An error occurred verifying your payment. Please check your Orders page.');
-                            window.location.href = "{{ url_for('orders') }}";
-                        }
+                        window.__paymentVerificationState = {
+                            captured: true,
+                            pending: true,
+                            payload: {
+                                razorpay_order_id: response.razorpay_order_id,
+                                razorpay_payment_id: response.razorpay_payment_id,
+                                razorpay_signature: response.razorpay_signature,
+                                full_name: fullName,
+                                phone_number: phone,
+                                address: address,
+                                city: city
+                            },
+                            idempotencyKey: checkoutIdempotencyKey,
+                            originalBtnHTML: originalBtnHTML
+                        };
+                        await submitCapturedPaymentVerification(window.__paymentVerificationState);
                     },
                     modal: {
                         ondismiss: async function () {
+                            // Never silently reset the button if payment was already captured or verification is pending/retrying
+                            if (window.__paymentVerificationState && (window.__paymentVerificationState.captured || window.__paymentVerificationState.pending)) {
+                                return;
+                            }
                             // Demo Mode auto-success: If user closes the test gateway without finishing,
                             // automatically complete payment as successful in demo mode so no orders stay pending!
                             if (confirmBtn) {
                                 confirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Confirming Demo Payment...';
                             }
-                            try {
-                                const simPayId = 'pay_demo_' + orderData.order_id.replace('order_', '');
-                                const autoVerifyResp = await fetch('/api/verify-payment', {
-                                    method: 'POST',
-                                    headers: {
-                                        'Content-Type': 'application/json',
-                                        'Idempotency-Key': checkoutIdempotencyKey,
-                                        'X-CSRFToken': '{{ csrf_token() }}'
-                                    },
-                                    body: JSON.stringify({
-                                        razorpay_order_id: orderData.order_id,
-                                        razorpay_payment_id: simPayId,
-                                        razorpay_signature: 'demo_auto_verified_' + orderData.order_id,
-                                        full_name: fullName,
-                                        phone_number: phone,
-                                        address: address,
-                                        city: city,
-                                        products: cart
-                                    })
-                                });
-                                const autoData = await autoVerifyResp.json();
-                                if (autoData.success) {
-                                    localStorage.removeItem('cart');
-                                    const ordNum = autoData.user_order_number || autoData.order_id;
-                                    alert('🎉 Demo Payment Successful! Order #' + ordNum + ' confirmed.');
-                                    window.location.href = "{{ url_for('orders') }}";
-                                    return;
-                                }
-                            } catch (e) {
-                                console.log('Demo fallback error:', e);
-                            }
-                            confirmBtn.disabled = false;
-                            confirmBtn.innerHTML = originalBtnHTML;
+                            const simPayId = 'pay_demo_' + orderData.order_id.replace('order_', '');
+                            window.__paymentVerificationState = {
+                                captured: false,
+                                pending: true,
+                                payload: {
+                                    razorpay_order_id: orderData.order_id,
+                                    razorpay_payment_id: simPayId,
+                                    razorpay_signature: 'demo_auto_verified_' + orderData.order_id,
+                                    full_name: fullName,
+                                    phone_number: phone,
+                                    address: address,
+                                    city: city
+                                },
+                                idempotencyKey: checkoutIdempotencyKey,
+                                originalBtnHTML: originalBtnHTML
+                            };
+                            await submitCapturedPaymentVerification(window.__paymentVerificationState, true);
                         }
                     }
                 };

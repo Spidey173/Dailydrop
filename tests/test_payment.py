@@ -382,3 +382,20 @@ def test_webhook_signature_requires_webhook_secret_no_key_secret_fallback(monkey
     valid_sig = hmac.new(webhook_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
     assert PaymentService.verify_webhook_signature(raw_body, sig_with_key_secret) is False
     assert PaymentService.verify_webhook_signature(raw_body, valid_sig) is True
+
+
+def test_payment_page_includes_payment_verify_js():
+    """V1: /payment template must load static/js/payment-verify.js via CSP-safe script tag."""
+    app = create_app("testing")
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["user_id"] = 2
+            sess["name"] = "Demo Customer"
+            sess["email"] = "demo_dailydrop@gmail.com"
+            sess["user_role"] = "customer"
+
+        resp = client.get("/payment")
+        assert resp.status_code == 200
+        html = resp.get_data(as_text=True)
+        assert "js/payment-verify.js" in html
+        assert "Payment verification failed:" not in html

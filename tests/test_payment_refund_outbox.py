@@ -908,3 +908,78 @@ def test_webhook_permanent_insufficient_stock_enqueues_single_refund(client, mon
             )
             rows = cur.fetchall()
     assert len(rows) == 1
+
+
+def test_verify_payment_retry_after_503_succeeds_without_duplicate_order(client, monkeypatch):
+    """V1: retry after transient 503 releases idempotency key, creates 1 order, and subsequent replay returns same order."""
+    import psycopg2
+
+    monkeypatch.setenv("DEMO_PAYMENTS", "true")
+    _, _, user_id = AuthService.register_user("Retry503 User", "retry503@example.com", "Password@1234")
+    with client.session_transaction() as sess:
+        sess["user_id"] = user_id
+        sess["name"] = "Retry503 User"
+        sess["email"] = "retry503@example.com"
+        sess["user_role"] = "customer"
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT product_id, name, price FROM products WHERE stock >= 5 LIMIT 1")
+            prod = cur.fetchone()
+            pid = prod["product_id"] if isinstance(prod, dict) else prod[0]
+            pname = prod["name"] if isinstance(prod, dict) else prod[1]
+            price = float(prod["price"] if isinstance(prod, dict) else prod[2])
+
+    order_id = "order_v1_retry_503_001"
+    pay_id = "pay_v1_retry_503_001"
+    demo_sig = f"demo_auto_verified_{order_id}"
+    total = price if price >= 500.0 else price + 30.0
+    save_pending_order(
+        razorpay_order_id=order_id,
+        user_id=user_id,
+        full_name="Retry503 User",
+        phone_number="9876543210",
+        address="400 Retry Lane",
+        products=[{"product_id": pid, "name": pname, "price": price, "quantity": 1}],
+        total_amount=total,
+    )
+
+    req_payload = {
+        "razorpay_order_id": order_id,
+        "razorpay_payment_id": pay_id,
+        "razorpay_signature": demo_sig,
+    }
+    headers = {"Idempotency-Key": "idem_v1_retry_503_001"}
+
+    # 1. First attempt hits transient DB error -> 503 retryable, releases idempotency key, no refund row
+    with patch(
+        "services.order_persistence_service.OrderPersistenceService.persist_order",
+        side_effect=psycopg2.OperationalError("connection reset"),
+    ):
+        r1 = client.post("/api/verify-payment", json=req_payload, headers=headers)
+    assert r1.status_code == 503
+    assert r1.get_json()["retryable"] is True
+
+    # 2. Client clicks Retry with exact same payload & Idempotency-Key -> 200 and creates 1 order
+    r2 = client.post("/api/verify-payment", json=req_payload, headers=headers)
+    assert r2.status_code == 200
+    d2 = r2.get_json()
+    assert d2["success"] is True
+    created_order_id = d2["order_id"]
+    assert created_order_id is not None
+
+    # 3. Third replay with same payment_id (and even a new Idempotency-Key) returns same order, no duplicate
+    r3 = client.post("/api/verify-payment", json=req_payload, headers={"Idempotency-Key": "idem_v1_retry_503_replay"})
+    assert r3.status_code == 200
+    assert r3.get_json()["order_id"] == created_order_id
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT order_id FROM orders WHERE payment_id = %s", (pay_id,))
+            order_rows = cur.fetchall()
+            cur.execute(
+                "SELECT * FROM outbox_events WHERE event_type = 'REFUND_REQUIRED' AND aggregate_id = %s", (pay_id,)
+            )
+            refund_rows = cur.fetchall()
+    assert len(order_rows) == 1
+    assert refund_rows == []

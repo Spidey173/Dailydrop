@@ -1,4 +1,4 @@
-.PHONY: run worker migrate seed test lint format audit ci
+.PHONY: run worker migrate seed test test-js lint format audit ci
 
 PYTHON ?= python3
 
@@ -17,6 +17,9 @@ seed:
 test:
 	$(PYTHON) -m pytest -v --cov --cov-report=term-missing --cov-fail-under=67
 
+test-js:
+	node --test tests/js/*.test.mjs
+
 lint:
 	ruff check .
 	black --check .
@@ -29,4 +32,4 @@ format:
 	black .
 	ruff check --fix .
 
-ci: lint audit test
+ci: lint audit test-js test
