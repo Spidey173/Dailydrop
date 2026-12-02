@@ -2,12 +2,16 @@
 Admin blueprint managing dashboard analytics, customer order management, and product catalog controls.
 """
 
+from decimal import Decimal
 import logging
+from typing import Any
+
 import psycopg2
 from flask import Blueprint, render_template, request, jsonify
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from core.database import DatabaseError
+from services.currency_service import ZERO, CurrencyService
 from services.product_service import ProductService
 from services.order_service import OrderService
 from services.contact_service import ContactService
@@ -29,7 +33,7 @@ def admin_dashboard():
     analytics = OrderService.get_analytics(days=30)
     products = ProductService.get_products_by_category()
     low_stock = ProductService.get_low_stock(threshold=10)
-    contact_messages = ContactService.get_all_messages()
+    contact_messages, total_inquiries = ContactService.get_messages_paginated(limit=10, offset=0)
 
     rfm_customers = analytics.get("rfm_customers", [])
     at_risk_customers = analytics.get("at_risk_customers", [])
@@ -44,6 +48,7 @@ def admin_dashboard():
         low_stock=low_stock,
         sales_info=analytics.get("sales", {}),
         contact_messages=contact_messages,
+        total_inquiries=total_inquiries,
         category_revenue=analytics.get("categories", {}),
         hourly_distribution=analytics.get("hourly", {}),
         city_sla=analytics.get("city_sla", []),
@@ -278,19 +283,41 @@ def api_update_order_status(order_id: int):
     return jsonify({"success": False, "error": message}), 400
 
 
+def _parse_positive_price(raw_price: Any) -> Decimal:
+    """Parse and validate a positive monetary price using CurrencyService.to_decimal."""
+    if raw_price is None or isinstance(raw_price, bool) or (isinstance(raw_price, str) and not raw_price.strip()):
+        raise ValueError("Invalid price format")
+    try:
+        parsed = CurrencyService.to_decimal(raw_price)
+    except ValueError as exc:
+        raise ValueError("Invalid price format") from exc
+    if not parsed.is_finite() or parsed <= ZERO:
+        raise ValueError("Price must be greater than zero")
+    return parsed
+
+
 @admin_bp.route(
     "/api/v1/admin/products/<int:product_id>/price", methods=["POST", "PATCH"], endpoint="api_update_product_price"
 )
 @admin_required
 def api_update_product_price(product_id: int):
     """API to update a product price dynamically via inline AJAX."""
-    data = request.get_json(silent=True) or request.form
-    try:
-        new_price = float(data.get("price", 0))
-    except (ValueError, TypeError):
-        return jsonify({"success": False, "error": "Invalid price format"}), 400
+    data = request.get_json(silent=True)
+    if data is None:
+        data = request.form
 
-    success, message = ProductService.update_price(product_id, new_price)
+    raw_price = data.get("price") if data else None
+    try:
+        new_price = _parse_positive_price(raw_price)
+    except ValueError as ve:
+        return jsonify({"success": False, "error": str(ve)}), 400
+
+    try:
+        success, message = ProductService.update_price(product_id, new_price, raise_on_error=True)
+    except (DatabaseError, psycopg2.Error) as e:
+        logger.error(f"Database error updating price for product #{product_id}: {e}", exc_info=True)
+        return jsonify({"success": False, "error": "Failed to update price"}), 500
+
     if success:
         return (
             jsonify(
@@ -298,7 +325,9 @@ def api_update_product_price(product_id: int):
                     "success": True,
                     "message": f"Price updated to ₹{new_price:.2f}",
                     "product_id": product_id,
-                    "new_price": new_price,
+                    # JSON numbers require float/int for Flask's DefaultJSONProvider compatibility
+                    # with existing numeric API consumers; Decimal precision is preserved through DB write.
+                    "new_price": float(new_price),
                 }
             ),
             200,
@@ -341,7 +370,7 @@ def api_add_product():
     data = request.form if request.form else (request.get_json(silent=True) or {})
     try:
         name = sanitize_string(data.get("name", ""))
-        price = float(data.get("price", 0))
+        price = _parse_positive_price(data.get("price") if data else None)
         raw_category = sanitize_string(data.get("category", "Grocery"))
         category = normalize_category(raw_category)
         subcategory = sanitize_string(data.get("subcategory", ""))
@@ -433,8 +462,8 @@ def api_edit_product(product_id: int):
         kwargs = {}
         if "name" in data and data.get("name"):
             kwargs["name"] = sanitize_string(data.get("name"))
-        if "price" in data and data.get("price") != "":
-            kwargs["price"] = float(data.get("price"))
+        if "price" in data:
+            kwargs["price"] = _parse_positive_price(data.get("price"))
         if "category" in data and data.get("category"):
             kwargs["category"] = normalize_category(sanitize_string(data.get("category")))
         if "subcategory" in data:

@@ -224,3 +224,201 @@ def test_admin_update_product_price_formats_inr_currency(admin_client):
     assert payload["new_price"] == 149.5
     assert payload["message"] == "Price updated to ₹149.50"
     assert "$" not in payload["message"]
+
+
+def test_admin_update_product_price_decimal_validation_and_precision(admin_client, monkeypatch):
+    """Price update parses via CurrencyService.to_decimal, preserves Decimal in DB, and rejects bad values."""
+    from decimal import Decimal
+    from unittest.mock import patch
+    import psycopg2
+    from core.database import DatabaseError, get_db_connection
+    from services.product_service import ProductService
+
+    add_res = admin_client.post(
+        "/api/v1/admin/products/add",
+        data={"name": "Decimal Price Item", "price": "50.00", "category": "Grocery", "stock": "10"},
+    )
+    assert add_res.status_code == 201
+    prod_id = add_res.get_json()["product_id"]
+
+    # Invalid, missing, zero, and negative prices must all be rejected with HTTP 400
+    invalid_payloads = [
+        {},
+        {"price": None},
+        {"price": ""},
+        {"price": "   "},
+        {"price": "not-a-number"},
+        {"price": True},
+        {"price": "NaN"},
+        {"price": "Infinity"},
+        {"price": 0},
+        {"price": "0"},
+        {"price": "0.00"},
+        {"price": "0.001"},
+        {"price": -10},
+        {"price": "-25.50"},
+    ]
+    for bad in invalid_payloads:
+        res = admin_client.post(f"/api/v1/admin/products/{prod_id}/price", json=bad)
+        assert res.status_code == 400, f"Expected 400 for payload {bad!r}, got {res.status_code}"
+        body = res.get_json()
+        assert body["success"] is False
+        assert "error" in body
+
+    # Valid string decimal price passes exact Decimal to ProductService.update_price and PostgreSQL
+    seen_prices = []
+    orig_update_price = ProductService.update_price
+
+    def _spy_update_price(pid, price, raise_on_error=False):
+        seen_prices.append((pid, price, type(price)))
+        return orig_update_price(pid, price, raise_on_error=raise_on_error)
+
+    monkeypatch.setattr(ProductService, "update_price", staticmethod(_spy_update_price))
+
+    ok_res = admin_client.post(f"/api/v1/admin/products/{prod_id}/price", json={"price": "99.95"})
+    assert ok_res.status_code == 200
+    ok_body = ok_res.get_json()
+    assert ok_body["success"] is True
+    assert ok_body["product_id"] == prod_id
+    assert ok_body["new_price"] == 99.95
+    assert ok_body["message"] == "Price updated to ₹99.95"
+
+    assert len(seen_prices) == 1
+    assert seen_prices[0][1] == Decimal("99.95")
+    assert seen_prices[0][2] is Decimal
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT price FROM products WHERE product_id = %s", (prod_id,))
+            db_price = cur.fetchone()[0]
+    assert db_price == Decimal("99.95")
+
+    # Database errors must return 500, not 400 invalid user input
+    with patch("repositories.product_repository.get_db_connection", side_effect=DatabaseError("db timeout")):
+        db_err_res = admin_client.post(f"/api/v1/admin/products/{prod_id}/price", json={"price": "120.00"})
+        assert db_err_res.status_code == 500
+        assert db_err_res.get_json()["success"] is False
+
+    with patch("repositories.product_repository.get_db_connection", side_effect=psycopg2.OperationalError("conn lost")):
+        pg_err_res = admin_client.post(f"/api/v1/admin/products/{prod_id}/price", json={"price": "120.00"})
+        assert pg_err_res.status_code == 500
+        assert pg_err_res.get_json()["success"] is False
+
+
+def test_admin_dashboard_limits_inquiries_to_latest_10(admin_client):
+    """admin_dashboard must load only the latest 10 inquiries via get_messages_paginated(limit=10, offset=0)."""
+    from services.contact_service import ContactService
+
+    for i in range(15):
+        ok, msg, _ = ContactService.submit_message(
+            user_id=2,
+            name=f"Dash Inquiry {i:02d}",
+            email=f"dash_inq_{i:02d}@example.com",
+            phone="9876543210",
+            subject=f"Dash Subject {i:02d}",
+            message=f"Dashboard inquiry body {i:02d}",
+        )
+        assert ok, msg
+
+    dash_res = admin_client.get("/admin/dashboard")
+    assert dash_res.status_code == 200
+    html = dash_res.get_data(as_text=True)
+
+    # Latest 10 (indices 05..14) are present; oldest 5 (indices 00..04) are excluded
+    for i in range(5, 15):
+        assert f"dash_inq_{i:02d}@example.com" in html
+    for i in range(0, 5):
+        assert f"dash_inq_{i:02d}@example.com" not in html
+    assert html.count('id="msg-row-') == 10
+    assert '<span class="tab-badge" id="inquiriesBadge">15</span>' in html
+    assert '<span id="inquiriesTableCount">15</span>' in html
+
+    # Dedicated paginated admin_inquiries route remains unchanged and serves all 15
+    inq_res = admin_client.get("/admin/inquiries?limit=50&offset=0&format=json")
+    assert inq_res.status_code == 200
+    inq_data = inq_res.get_json()
+    assert inq_data["total"] == 15
+    assert len(inq_data["inquiries"]) == 15
+
+
+def test_admin_add_and_edit_product_decimal_validation_and_persistence(admin_client, monkeypatch):
+    """api_add_product and api_edit_product parse prices via CurrencyService.to_decimal and persist Decimal."""
+    from decimal import Decimal
+    from core.database import get_db_connection
+    from services.product_service import ProductService
+
+    invalid_prices = [None, "", "   ", "abc", True, False, "NaN", "Infinity", 0, "0", "0.00", "0.001", -5, "-19.99"]
+
+    # api_add_product rejects missing price
+    missing_res = admin_client.post("/api/v1/admin/products/add", json={"name": "No Price", "category": "Grocery"})
+    assert missing_res.status_code == 400
+    assert missing_res.get_json()["success"] is False
+
+    for bad in invalid_prices:
+        res = admin_client.post(
+            "/api/v1/admin/products/add",
+            json={"name": "Bad Add Price", "price": bad, "category": "Grocery", "stock": 10},
+        )
+        assert res.status_code == 400, f"Expected 400 on /add for price={bad!r}, got {res.status_code}"
+        assert res.get_json()["success"] is False
+
+    seen_add = []
+    orig_create = ProductService.create_product
+
+    def _spy_create(**kwargs):
+        seen_add.append((kwargs["price"], type(kwargs["price"])))
+        return orig_create(**kwargs)
+
+    monkeypatch.setattr(ProductService, "create_product", staticmethod(_spy_create))
+
+    add_res = admin_client.post(
+        "/api/v1/admin/products/add",
+        json={"name": "Decimal Add Product", "price": "149.95", "category": "Grocery", "stock": 12},
+    )
+    assert add_res.status_code == 201
+    prod_id = add_res.get_json()["product_id"]
+    assert seen_add == [(Decimal("149.95"), Decimal)]
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT price FROM products WHERE product_id = %s", (prod_id,))
+            assert cur.fetchone()[0] == Decimal("149.95")
+
+    # api_edit_product rejects invalid price values when price key is provided
+    for bad in invalid_prices:
+        res = admin_client.post(
+            f"/api/v1/admin/products/{prod_id}/edit",
+            json={"name": "Decimal Add Product", "price": bad},
+        )
+        assert res.status_code == 400, f"Expected 400 on /edit for price={bad!r}, got {res.status_code}"
+        assert res.get_json()["success"] is False
+
+    # Partial edit without price succeeds without touching price
+    partial_res = admin_client.post(
+        f"/api/v1/admin/products/{prod_id}/edit",
+        json={"name": "Decimal Partial Edited"},
+    )
+    assert partial_res.status_code == 200
+
+    seen_edit = []
+    orig_update = ProductService.update_product
+
+    def _spy_update(pid, **kwargs):
+        seen_edit.append((kwargs.get("price"), type(kwargs.get("price"))))
+        return orig_update(pid, **kwargs)
+
+    monkeypatch.setattr(ProductService, "update_product", staticmethod(_spy_update))
+
+    edit_res = admin_client.post(
+        f"/api/v1/admin/products/{prod_id}/edit",
+        json={"price": "299.45"},
+    )
+    assert edit_res.status_code == 200
+    assert seen_edit == [(Decimal("299.45"), Decimal)]
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT name, price FROM products WHERE product_id = %s", (prod_id,))
+            row = cur.fetchone()
+            assert row[0] == "Decimal Partial Edited"
+            assert row[1] == Decimal("299.45")

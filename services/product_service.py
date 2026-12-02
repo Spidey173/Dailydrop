@@ -2,9 +2,14 @@
 Product service managing catalog retrieval, inventory updates, and product administration.
 """
 
-from typing import Optional, List, Dict, Any, Tuple
+from decimal import Decimal
 import logging
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+import psycopg2
+
 from core.database import DatabaseError, is_transient_db_error
+from services.currency_service import ZERO, CurrencyService
 from repositories.product_repository import (
     get_all_products,
     get_product_by_id,
@@ -58,17 +63,20 @@ class ProductService:
             return None
 
     @staticmethod
-    def update_price(product_id: int, price: float) -> Tuple[bool, str]:
+    def update_price(product_id: int, price: Union[Decimal, float], raise_on_error: bool = False) -> Tuple[bool, str]:
         """Update product price."""
-        if price <= 0:
+        dec_price = price if isinstance(price, Decimal) else CurrencyService.to_decimal(price)
+        if dec_price <= ZERO:
             return False, "Price must be greater than zero"
         try:
-            success = update_product_price(product_id, price)
+            success = update_product_price(product_id, dec_price)
             if success:
                 return True, "Price updated successfully"
             return False, "Product not found"
-        except DatabaseError as e:
+        except (psycopg2.Error, DatabaseError) as e:
             logger.error(f"Error updating price for product {product_id}: {e}")
+            if raise_on_error:
+                raise
             return False, "Failed to update price"
 
     @staticmethod
@@ -88,6 +96,12 @@ class ProductService:
     @staticmethod
     def update_product(product_id: int, **kwargs) -> Tuple[bool, str]:
         """Update any fields of a product in the catalog."""
+        if "price" in kwargs and kwargs["price"] is not None:
+            raw_price = kwargs["price"]
+            dec_price = raw_price if isinstance(raw_price, Decimal) else CurrencyService.to_decimal(raw_price)
+            if dec_price <= ZERO:
+                return False, "Price must be greater than zero"
+            kwargs["price"] = dec_price
         try:
             success = update_product(product_id, **kwargs)
             if success:
@@ -100,7 +114,7 @@ class ProductService:
     @staticmethod
     def create_product(
         name: str,
-        price: float,
+        price: Union[Decimal, float],
         category: str,
         subcategory: str = "",
         image_path: str = "/static/product-placeholder.svg",
@@ -108,10 +122,11 @@ class ProductService:
         stock: int = 50,
     ) -> Tuple[bool, str, Optional[int]]:
         """Add a new product to catalog."""
-        if not name or price <= 0 or not category:
+        dec_price = price if isinstance(price, Decimal) else CurrencyService.to_decimal(price)
+        if not name or dec_price <= ZERO or not category:
             return False, "Invalid product parameters", None
         try:
-            pid = add_product(name, price, category, subcategory, image_path, description, stock)
+            pid = add_product(name, dec_price, category, subcategory, image_path, description, stock)
             if pid:
                 return True, "Product added successfully", pid
             return False, "Failed to insert product", None

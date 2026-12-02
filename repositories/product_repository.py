@@ -3,9 +3,10 @@ Product Data Repository.
 Handles product catalog retrieval, filtering, updates, tiered caching, and stock modifications.
 """
 
+from decimal import Decimal
 import time
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 from psycopg2.extras import RealDictCursor
 from core.database import get_db_connection, DatabaseError
 
@@ -249,7 +250,7 @@ def get_product_by_name(name: str) -> Optional[Dict[str, Any]]:
         raise DatabaseError(f"Failed to retrieve product by name '{name}': {e}") from e
 
 
-def update_product_price(product_id: int, price: float) -> bool:
+def update_product_price(product_id: int, price: Union[Decimal, float]) -> bool:
     """Update a product's price."""
     updated = False
     try:
@@ -292,7 +293,7 @@ def update_product_stock(product_id: int, stock: int) -> bool:
 def update_product(
     product_id: int,
     name: Optional[str] = None,
-    price: Optional[float] = None,
+    price: Optional[Union[Decimal, float]] = None,
     category: Optional[str] = None,
     subcategory: Optional[str] = None,
     image_path: Optional[str] = None,
@@ -307,7 +308,7 @@ def update_product(
         params.append(name.strip())
     if price is not None:
         updates.append("price = %s")
-        params.append(float(price))
+        params.append(price)
     if category is not None and category.strip():
         updates.append("category = %s")
         params.append(normalize_category(category))
@@ -353,7 +354,7 @@ def update_product(
 
 def add_product(
     name: str,
-    price: float,
+    price: Union[Decimal, float],
     category: str,
     subcategory: str = "",
     image_path: str = "/static/product-placeholder.svg",

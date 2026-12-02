@@ -8,7 +8,7 @@
                         <h2 style="font-size: 1.25rem; font-weight: 700; color: #FFFFFF; display: flex; align-items: center; gap: 10px;">
                             <i class="fa-solid fa-envelope-open-text" style="color: var(--accent-sunset);"></i> Customer Contact Submissions
                             <span class="tab-badge" style="background: rgba(255, 107, 74, 0.2); color: var(--accent-sunset);">
-                                <span id="inquiriesTableCount">{{ contact_messages|default([])|length }}</span> Total
+                                <span id="inquiriesTableCount">{{ total_inquiries if total_inquiries is defined else contact_messages|default([])|length }}</span> Total
                             </span>
                         </h2>
                         <p style="font-size: 0.82rem; color: var(--text-muted); margin-top: 2px;">
