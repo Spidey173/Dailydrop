@@ -1,4 +1,4 @@
-.PHONY: run worker migrate seed test test-js lint format audit ci
+.PHONY: run worker relay migrate seed test test-js lint format audit ci
 
 PYTHON ?= python3
 
@@ -7,6 +7,9 @@ run:
 
 worker:
 	$(PYTHON) worker.py
+
+relay:
+	$(PYTHON) outbox_relay.py
 
 migrate:
 	$(PYTHON) -m migrations.runner

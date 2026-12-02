@@ -47,14 +47,18 @@ flowchart LR
     Client["Browser / Client"] --> Web["app.py (Flask Blueprints)"]
     Web --> Services["services/ (Business Logic)"]
     Services --> Repos["repositories/ (SQL Queries)"]
-    Services --> Redis["Redis (Cache & RQ Queue)"]
+    Services --> Redis["Redis (Cache, Locks & RQ Queue)"]
     Repos --> PG[("PostgreSQL 16")]
+    PG -->|outbox_events| Relay["outbox_relay.py (Outbox Relay)"]
+    Relay -->|Enqueue Tasks| Redis
     Redis --> Worker["worker.py (RQ Worker)"]
+    Worker -->|SMTP :1025| MailHog["MailHog (Local SMTP & Web UI :8025)"]
 ```
 
 - **`core/`:** Configuration (`config.py`), PostgreSQL connection pool (`database.py`), Flask extensions (`extensions.py`), and shared utilities (`utils.py`).
 - **`blueprints/`:** HTTP route handlers (`main`, `auth`, `products`, `cart`, `admin`).
 - **`services/` & `repositories/`:** Layered business logic and parameterized PostgreSQL access.
+- **`outbox_relay.py` & `worker.py`:** `outbox_relay.py` polls PostgreSQL `outbox_events` (`FOR UPDATE SKIP LOCKED`) to handle `REFUND_REQUIRED` events and enqueue order confirmation / low-stock tasks into Redis RQ, while `worker.py` executes RQ jobs and sends confirmation emails via SMTP (MailHog locally).
 - **API Endpoints:** Product catalog REST endpoint at `/api/v1/products` and health probe at `/healthz`.
 
 ---
@@ -73,6 +77,7 @@ docker compose up --build
 - **Customer Login:** `http://localhost:5000/login`
 - **Admin Portal:** `http://localhost:5000/admin_login`
 - **Health Check:** `http://localhost:5000/healthz`
+- **MailHog Web UI:** `http://localhost:8025` (local SMTP testing service on port `1025` that captures outgoing order confirmation emails for inspection without sending real mail)
 - **PostgreSQL 16:** `localhost:5432` (`dailydrop` / `dailydrop_dev_password`)
 - **Redis:** `localhost:6379`
 
@@ -100,9 +105,15 @@ cp .env.example .env      # Windows CMD: copy .env.example .env
 python3 -m migrations.runner
 python3 seed.py
 python3 app.py
+
+# 5. (Optional, in separate terminals) Run the outbox relay and RQ worker for background email/outbox processing
+python outbox_relay.py
+python worker.py
 ```
 
-> _On macOS/Linux, you can also use `make migrate`, `make seed`, and `make run`._
+When running outside Docker Compose, `outbox_relay.py` is needed whenever you want `outbox_events` rows (order confirmations, low-stock checks, and automated `REFUND_REQUIRED` events) to be polled from PostgreSQL and relayed asynchronously. It claims pending outbox rows, processes refunds idempotently, and enqueues email/stock jobs onto the Redis RQ queue for `worker.py` to execute and deliver over SMTP (e.g., to MailHog via `docker compose up -d mailhog` on `localhost:1025`).
+
+> _On macOS/Linux, you can also use `make migrate`, `make seed`, `make run`, `make relay`, and `make worker`._
 
 ### Optional: Synthetic Analytics Demo Data
 The app starts with only the seeded catalog and demo accounts. To populate deterministic synthetic orders for the SQL analytics suite (never run automatically at startup):
@@ -126,6 +137,14 @@ See [`.env.example`](.env.example) for all supported keys:
 - `SESSION_COOKIE_SECURE` — `false` by default for local HTTP
 - `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` — Optional Razorpay API credentials
 - `RAZORPAY_WEBHOOK_SECRET` — Required in production; must be distinct from `RAZORPAY_KEY_SECRET` (no fallback)
+- `SMTP_HOST` — Outgoing SMTP server hostname (`localhost` in `.env.example`; `mailhog` in `docker-compose.yml`)
+- `SMTP_PORT` — Outgoing SMTP server port (default `1025`)
+- `SMTP_FROM` — Sender email address for order confirmations (default `orders@dailydrop.local`)
+- `SMTP_USE_TLS` — Enable STARTTLS for SMTP connections (default `false`)
+- `SMTP_USERNAME` / `SMTP_PASSWORD` — Optional SMTP authentication credentials (empty by default for local MailHog)
+- `OUTBOX_POLL_INTERVAL_SECONDS` — Polling interval in seconds between outbox relay cycles when idle (default `2`)
+- `OUTBOX_MAX_RETRIES` — Maximum failed relay attempts before an outbox event moves to `DEAD_LETTER` (default `5`)
+- `OUTBOX_RETRY_BACKOFF_BASE_SECONDS` — Base delay in seconds for exponential retry backoff on failed outbox events (default `2`)
 
 ---
 
@@ -166,7 +185,8 @@ Dailydrop/
 ├── app.py                # Flask application factory & Gunicorn WSGI entry point
 ├── seed.py               # Idempotent database seeder (users & catalog products)
 ├── tasks.py              # RQ asynchronous background task definitions
-├── worker.py             # RQ background worker
+├── worker.py             # RQ background worker (consumes tasks & sends SMTP emails)
+├── outbox_relay.py       # Transactional outbox relay process (polls PostgreSQL outbox_events)
 ├── core/                 # Config, database pool, cache codec, extensions, utilities
 ├── blueprints/           # Route controllers (auth, products, cart, wishlist, admin, main)
 ├── services/             # Business logic (checkout, orders, payments, inventory, outbox, Redis)
@@ -178,7 +198,7 @@ Dailydrop/
 ├── analytics/            # Offline BI scripts, SQL queries, CSVs, notebook
 ├── static/ & templates/  # Frontend assets & Jinja2 HTML templates
 ├── tests/                # Automated Pytest suite (Run `pytest -q`)
-├── docker-compose.yml    # Local PostgreSQL 16, Redis, web, migrate & worker stack
+├── docker-compose.yml    # Local PostgreSQL 16, Redis, MailHog, web, migrate, worker & relay stack
 ├── Makefile              # Common run, test, lint, format, and audit commands
 └── pyproject.toml        # Project metadata, Ruff, Black, and coverage configuration
 ```

@@ -84,5 +84,13 @@ def test_repo_hygiene_docs_scripts_and_env_example():
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert "LOCAL DEMO ONLY" in readme
     assert "python3 -m migrations.runner" in readme
+    assert "outbox_relay.py" in readme
+    assert "http://localhost:8025" in readme
+    assert "OUTBOX_POLL_INTERVAL_SECONDS" in readme
+    assert "SMTP_HOST" in readme
+    assert "relay:" in makefile
 
+    from core.config import TestingConfig
+
+    assert "sqlite" not in TestingConfig.DATABASE_URL.lower()
     assert not hasattr(utils_mod, "normalize_phone")
