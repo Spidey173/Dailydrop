@@ -108,13 +108,13 @@ python3 app.py
 The app starts with only the seeded catalog and demo accounts. To populate deterministic synthetic orders for the SQL analytics suite (never run automatically at startup):
 ```bash
 # Populate 1,500 synthetic users (@demo.dailydrop.local) and 6,025 orders (idempotent)
-python analytics/generate_demo_data.py
+python3 analytics/generate_demo_data.py
 
 # Run all 6 SQL analytics queries and regenerate analytics/ANALYSIS_RESULTS.md
-python analytics/run_analytics.py
+python3 analytics/run_analytics.py
 
 # Remove ONLY the marked @demo.dailydrop.local synthetic rows (preserves real/admin accounts)
-python analytics/generate_demo_data.py --reset
+python3 analytics/generate_demo_data.py --reset
 ```
 
 ### Environment Variables
