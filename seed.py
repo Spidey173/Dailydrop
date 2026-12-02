@@ -12,21 +12,51 @@ import os
 import sys
 import json
 import logging
-from typing import Optional
+from typing import Optional, Tuple
 from werkzeug.security import generate_password_hash
 from core.database import get_db_connection, DatabaseError
 
 logger = logging.getLogger("dailydrop.seed")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
+_DEFAULT_ADMIN_DEMO_PASSWORD = "Dailydrop@173"
+_DEFAULT_DEMO_USER_PASSWORD = "Demouser@123"
+_HARDCODED_DEMO_PASSWORDS = {_DEFAULT_ADMIN_DEMO_PASSWORD, _DEFAULT_DEMO_USER_PASSWORD}
+
+
+def _resolve_seed_passwords() -> Tuple[str, str]:
+    """
+    Resolve initial admin and demo customer passwords from environment variables.
+    Under FLASK_ENV=production, refuses missing or hardcoded demo passwords.
+    """
+    env = os.getenv("FLASK_ENV", "development").strip().lower()
+    admin_pw = os.getenv("ADMIN_INITIAL_PASSWORD", "").strip()
+    demo_pw = os.getenv("DEMO_USER_PASSWORD", "").strip()
+
+    if env == "production":
+        if not admin_pw or admin_pw in _HARDCODED_DEMO_PASSWORDS:
+            raise ValueError(
+                "CRITICAL SECURITY ERROR: Refusing to seed default/hardcoded demo admin password in production. "
+                "Set a strong, unique ADMIN_INITIAL_PASSWORD environment variable."
+            )
+        if not demo_pw or demo_pw in _HARDCODED_DEMO_PASSWORDS:
+            raise ValueError(
+                "CRITICAL SECURITY ERROR: Refusing to seed default/hardcoded demo user password in production. "
+                "Set a strong, unique DEMO_USER_PASSWORD environment variable."
+            )
+        return admin_pw, demo_pw
+
+    return admin_pw or _DEFAULT_ADMIN_DEMO_PASSWORD, demo_pw or _DEFAULT_DEMO_USER_PASSWORD
+
 
 def seed_users() -> None:
     """Seed initial administrator and demo customer accounts idempotently."""
+    admin_password, demo_password = _resolve_seed_passwords()
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cursor:
                 # 1. Admin account
-                admin_hashed_password = generate_password_hash("Dailydrop@173")
+                admin_hashed_password = generate_password_hash(admin_password)
                 cursor.execute(
                     "SELECT id FROM users WHERE role = 'admin' OR email = %s OR email = %s",
                     ("admin_dailydrop@gmail.com", "admin@dailydrop.com"),
@@ -45,7 +75,7 @@ def seed_users() -> None:
                     logger.info("Admin account already exists.")
 
                 # 2. Demo customer account
-                demo_hashed_password = generate_password_hash("Demouser@123")
+                demo_hashed_password = generate_password_hash(demo_password)
                 cursor.execute("SELECT id FROM users WHERE email = %s", ("demo_dailydrop@gmail.com",))
                 demo_user = cursor.fetchone()
                 if not demo_user:

@@ -78,11 +78,45 @@ def test_insecure_secret_key_rejection_in_production():
         ProductionConfig.SECRET_KEY = "a" * 64
         assert ProductionConfig.validate_config("production") is True
 
+        # F8: Test newly denylisted .env.example and docker-compose placeholder keys
+        for placeholder_key in (
+            "generate_and_paste_a_secure_random_hex_key_here",
+            "dev_secret_key_daily_drop_secure_hash_32chars",
+        ):
+            ProductionConfig.SECRET_KEY = placeholder_key
+            with pytest.raises(ValueError, match="CRITICAL SECURITY CONFIGURATION ERROR"):
+                ProductionConfig.validate_config("production")
+
     finally:
         ProductionConfig.SECRET_KEY = orig_key
         ProductionConfig.DATABASE_URL = orig_db
         ProductionConfig.RAZORPAY_WEBHOOK_SECRET = orig_webhook
         ProductionConfig.RAZORPAY_KEY_SECRET = orig_rzp_secret
+
+
+def test_seed_refuses_hardcoded_demo_passwords_in_production(monkeypatch):
+    """F8: seed_users must refuse missing or hardcoded demo passwords under FLASK_ENV=production."""
+    import seed
+
+    monkeypatch.setenv("FLASK_ENV", "production")
+
+    # 1. Missing env vars -> refused
+    monkeypatch.delenv("ADMIN_INITIAL_PASSWORD", raising=False)
+    monkeypatch.delenv("DEMO_USER_PASSWORD", raising=False)
+    with pytest.raises(ValueError, match="ADMIN_INITIAL_PASSWORD"):
+        seed.seed_users()
+
+    # 2. Hardcoded demo admin password -> refused
+    monkeypatch.setenv("ADMIN_INITIAL_PASSWORD", "Dailydrop@173")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "UniqueProdDemoPass#999")
+    with pytest.raises(ValueError, match="ADMIN_INITIAL_PASSWORD"):
+        seed.seed_users()
+
+    # 3. Hardcoded demo customer password -> refused
+    monkeypatch.setenv("ADMIN_INITIAL_PASSWORD", "UniqueProdAdminPass#999")
+    monkeypatch.setenv("DEMO_USER_PASSWORD", "Demouser@123")
+    with pytest.raises(ValueError, match="DEMO_USER_PASSWORD"):
+        seed.seed_users()
 
 
 def test_razorpay_webhook_secret_must_be_present_and_distinct_in_production():

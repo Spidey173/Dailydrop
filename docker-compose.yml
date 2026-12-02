@@ -35,8 +35,12 @@ services:
     build: .
     container_name: dailydrop-migrate
     environment:
+      FLASK_ENV: development
       DATABASE_URL: postgresql://dailydrop:dailydrop_dev_password@postgres:5432/dailydrop
       REDIS_URL: redis://redis:6379/0
+      # LOCAL DEMO ONLY: override via .env outside local development
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-Dailydrop@173}
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-Demouser@123}
     command: ["sh", "-c", "python -m migrations.runner && python seed.py"]
     depends_on:
       postgres:
@@ -52,7 +56,8 @@ services:
       FLASK_ENV: production
       DATABASE_URL: postgresql://dailydrop:dailydrop_dev_password@postgres:5432/dailydrop
       REDIS_URL: redis://redis:6379/0
-      SECRET_KEY: ${SECRET_KEY:-dev_secret_key_daily_drop_secure_hash_32chars}
+      # LOCAL DEMO ONLY: set a strong SECRET_KEY in .env before any non-local deployment
+      SECRET_KEY: ${SECRET_KEY:-local_docker_compose_demo_secret_key_9f4a2c8e7b1d6e3f}
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-dev_local_razorpay_webhook_secret_32chars}
       SESSION_COOKIE_SECURE: "false"
       DISABLE_FILE_UPLOADS: "false"

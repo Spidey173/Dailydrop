@@ -45,6 +45,8 @@ DEBUG = ENV == "development"
 INSECURE_SECRET_KEYS = {
     "daily-drop-neon-secure-key-2026",
     "change-this-to-a-secure-random-secret-key",
+    "generate_and_paste_a_secure_random_hex_key_here",
+    "dev_secret_key_daily_drop_secure_hash_32chars",
     "your-secret-key-here",
     "secret",
     "default",
