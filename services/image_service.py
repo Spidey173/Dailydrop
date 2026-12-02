@@ -49,9 +49,10 @@ def process_and_persist_image(file_storage) -> str:
 
     # 1. Structurally verify image integrity before decoding pixels
     try:
-        with Image.open(io.BytesIO(file_bytes)) as verify_img:
-            verify_img.verify()
-            detected_format = (verify_img.format or "").upper()
+        with io.BytesIO(file_bytes) as verify_buf:
+            with Image.open(verify_buf) as verify_img:
+                verify_img.verify()
+                detected_format = (verify_img.format or "").upper()
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
         raise ValueError("Invalid or corrupted image file.") from exc
 
@@ -60,20 +61,23 @@ def process_and_persist_image(file_storage) -> str:
 
     # 2. Re-open verified image, normalize orientation, downsample, and transcode to WebP
     try:
-        with Image.open(io.BytesIO(file_bytes)) as opened_img:
-            img: Image.Image = ImageOps.exif_transpose(opened_img)
-            img.thumbnail((600, 600), Image.Resampling.LANCZOS)
+        with io.BytesIO(file_bytes) as decode_buf:
+            with Image.open(decode_buf) as opened_img:
+                img: Image.Image = ImageOps.exif_transpose(opened_img)
+                img.thumbnail((600, 600), Image.Resampling.LANCZOS)
 
-            buffer = io.BytesIO()
-            if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
-                img.save(buffer, format="WEBP", quality=82, method=6)
-            else:
-                img = img.convert("RGB")
-                img.save(buffer, format="WEBP", quality=82, method=6)
+                with io.BytesIO() as buffer:
+                    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+                        img.save(buffer, format="WEBP", quality=82, method=6)
+                    else:
+                        img = img.convert("RGB")
+                        img.save(buffer, format="WEBP", quality=82, method=6)
 
-            compressed_bytes = buffer.getvalue()
+                    compressed_bytes = buffer.getvalue()
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise ValueError("Failed to decode or process image file.") from exc
+    finally:
+        del file_bytes
 
     b64_str = base64.b64encode(compressed_bytes).decode("utf-8")
     data_url = f"data:image/webp;base64,{b64_str}"

@@ -19,6 +19,16 @@ from core.utils import validate_order_data, sanitize_string
 from repositories.analytics_repository import clear_analytics_cache, get_unified_analytics, get_customer_audiences
 from repositories.order_repository import get_all_orders_with_user_info, get_orders_paginated
 from services.currency_service import CurrencyService
+from services.delivery_tracking_service import (
+    SCHEDULE_PROFILES,
+    DeliveryTrackingService,
+    resolve_delivery_city_and_sla,
+)
+from services.order_status_service import (
+    VALID_ORDER_STATUSES,
+    VALID_TRANSITIONS,
+    OrderStatusService,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -97,40 +107,7 @@ class OrderService:
         address = sanitize_string(address)
 
         # Resolve delivery city: explicit param, or intelligent extraction from address string
-        resolved_city = (city or "").strip()
-        if not resolved_city:
-            addr_lower = (address or "").lower()
-            if any(k in addr_lower for k in ["delhi", "noida", "gurugram", "gurgaon", "faridabad", "ghaziabad", "ncr"]):
-                resolved_city = "Delhi NCR"
-            elif any(k in addr_lower for k in ["mumbai", "navi mumbai", "thane", "bombay"]):
-                resolved_city = "Mumbai"
-            elif any(k in addr_lower for k in ["hyderabad", "secunderabad", "cyberabad"]):
-                resolved_city = "Hyderabad"
-            elif any(k in addr_lower for k in ["pune", "pcmc"]):
-                resolved_city = "Pune"
-            elif any(k in addr_lower for k in ["chennai", "madras"]):
-                resolved_city = "Chennai"
-            elif any(k in addr_lower for k in ["kolkata", "calcutta"]):
-                resolved_city = "Kolkata"
-            elif any(k in addr_lower for k in ["ahmedabad", "amdavad"]):
-                resolved_city = "Ahmedabad"
-            elif any(k in addr_lower for k in ["bangalore", "bengaluru", "blr"]):
-                resolved_city = "Bangalore"
-            else:
-                resolved_city = "Bangalore"
-
-        # Quick-Commerce Metro SLA duration assignment based on darkstore cluster density
-        city_durations = {
-            "Bangalore": 7.2,
-            "Delhi NCR": 7.8,
-            "Mumbai": 8.1,
-            "Hyderabad": 7.9,
-            "Pune": 8.4,
-            "Chennai": 8.2,
-            "Kolkata": 8.5,
-            "Ahmedabad": 8.3,
-        }
-        delivery_duration = city_durations.get(resolved_city, 7.5)
+        resolved_city, delivery_duration = resolve_delivery_city_and_sla(address=address, city=city)
 
         is_valid, error_msg = validate_order_data(full_name, phone_number, address, products)
         if not is_valid:
@@ -266,227 +243,18 @@ class OrderService:
             logger.error(f"Error saving order: {e}")
             return OrderCreateResult(False, "Failed to save order to database", None, retryable=False)
 
-    SCHEDULE_PROFILES: List[Dict[str, Any]] = [
-        # Distinct fulfillment curves tailored per order (all guaranteed strictly under 10 minutes)
-        {
-            "pack": 1.5,
-            "transit": 4.0,
-            "target": 7.0,
-            "pack_text": "1.5 mins",
-            "transit_text": "4 mins",
-            "target_text": "7 mins",
-        },
-        {
-            "pack": 2.0,
-            "transit": 5.0,
-            "target": 8.0,
-            "pack_text": "2 mins",
-            "transit_text": "5 mins",
-            "target_text": "8 mins",
-        },
-        {
-            "pack": 1.0,
-            "transit": 3.5,
-            "target": 6.0,
-            "pack_text": "1 min",
-            "transit_text": "3.5 mins",
-            "target_text": "6 mins",
-        },
-        {
-            "pack": 2.0,
-            "transit": 5.5,
-            "target": 9.0,
-            "pack_text": "2 mins",
-            "transit_text": "5.5 mins",
-            "target_text": "9 mins",
-        },
-        {
-            "pack": 1.0,
-            "transit": 4.0,
-            "target": 7.0,
-            "pack_text": "1 min",
-            "transit_text": "4 mins",
-            "target_text": "7 mins",
-        },
-        {
-            "pack": 1.5,
-            "transit": 4.5,
-            "target": 8.0,
-            "pack_text": "1.5 mins",
-            "transit_text": "4.5 mins",
-            "target_text": "8 mins",
-        },
-    ]
+    SCHEDULE_PROFILES = SCHEDULE_PROFILES
 
     @classmethod
     def get_delivery_tracking(
         cls, order_date: Any, current_status: str = "Processing", order_id: Optional[int] = None
     ) -> Dict[str, Any]:
-        """
-        Authoritative quick-commerce delivery tracker with varied realistic timings strictly under 10 minutes.
-        Progression:
-          Step 1: Order Placed   (0 -> pack_seconds)
-          Step 2: Packing Items  (pack_seconds -> transit_seconds)
-          Step 3: On the Way     (transit_seconds -> target_seconds)
-          Step 4: Delivered      (target_seconds+ mins, guaranteed < 10 mins)
-        """
-        from datetime import timezone, timedelta
-
-        # Select deterministic profile per order so repeated page views remain consistent and authentic
-        if order_id is not None:
-            try:
-                profile_idx = abs(int(order_id)) % len(cls.SCHEDULE_PROFILES)
-            except (ValueError, TypeError):
-                profile_idx = 1
-        else:
-            profile_idx = 1  # Standard 8-min profile (< 10 mins)
-        profile = cls.SCHEDULE_PROFILES[profile_idx]
-
-        pack_seconds = profile["pack"] * 60.0
-        transit_seconds = profile["transit"] * 60.0
-        target_seconds = profile["target"] * 60.0
-        target_mins_int = int(profile["target"]) if profile["target"].is_integer() else profile["target"]
-
-        step1_time = "0 min"
-        step2_time = profile["pack_text"]
-        step3_time = profile["transit_text"]
-        step4_time = profile["target_text"]
-        delivery_duration_text = f"Delivered in {profile['target_text']}"
-
-        if not order_date:
-            order_date = datetime.now(timezone.utc)
-        elif isinstance(order_date, str):
-            try:
-                order_date = datetime.fromisoformat(order_date)
-            except Exception:
-                order_date = datetime.now(timezone.utc)
-
-        # Standardize order_date and current time strictly to UTC
-        if hasattr(order_date, "tzinfo") and order_date.tzinfo:
-            order_date_utc = order_date.astimezone(timezone.utc)
-        else:
-            order_date_utc = order_date.replace(tzinfo=timezone.utc)
-
-        now_utc = datetime.now(timezone.utc)
-        elapsed_seconds = max(0.0, (now_utc - order_date_utc).total_seconds())
-        remaining_seconds = max(0.0, target_seconds - elapsed_seconds)
-
-        step1_clock = order_date_utc.strftime("%I:%M %p")
-        step2_clock = (order_date_utc + timedelta(minutes=profile["pack"])).strftime("%I:%M %p")
-        step3_clock = (order_date_utc + timedelta(minutes=profile["transit"])).strftime("%I:%M %p")
-        step4_clock = (order_date_utc + timedelta(minutes=profile["target"])).strftime("%I:%M %p")
-
-        if current_status == "Cancelled":
-            return {
-                "current_step": 0,
-                "is_cancelled": True,
-                "is_delivered": False,
-                "effective_status": "Cancelled",
-                "badge_text": "Cancelled",
-                "badge_class": "status-cancelled",
-                "badge_icon": "fas fa-ban",
-                "status_message": "This order was cancelled",
-                "progress_percent": 0,
-                "elapsed_seconds": int(elapsed_seconds),
-                "remaining_seconds": 0,
-                "eta_text": "Cancelled",
-                "order_date_iso": order_date.isoformat() if hasattr(order_date, "isoformat") else str(order_date),
-                "target_minutes": profile["target"],
-                "target_seconds": int(target_seconds),
-                "pack_seconds": int(pack_seconds),
-                "transit_seconds": int(transit_seconds),
-                "step1_time": step1_time,
-                "step2_time": step2_time,
-                "step3_time": step3_time,
-                "step4_time": step4_time,
-                "step1_clock": step1_clock,
-                "step2_clock": step2_clock,
-                "step3_clock": step3_clock,
-                "step4_clock": step4_clock,
-                "delivery_duration_text": delivery_duration_text,
-                "is_simulation": True,
-            }
-
-        # If manually marked Delivered or time elapsed >= target_seconds (strictly under 10 mins)
-        if current_status == "Delivered" or elapsed_seconds >= target_seconds:
-            effective_status = "Delivered"
-            current_step = 4
-            is_delivered = True
-            progress_percent = 100
-            badge_text = "Delivered"
-            badge_class = "status-delivered"
-            badge_icon = "fas fa-circle-check"
-            status_message = "Delivered to your doorstep"
-            eta_text = delivery_duration_text
-        elif current_status in ("Out for Delivery", "Shipped") or elapsed_seconds >= transit_seconds:
-            # Stage 3: Out for Delivery (transit_seconds -> target_seconds)
-            effective_status = "Out for Delivery"
-            current_step = 3
-            is_delivered = False
-            progress_percent = min(
-                95, 60 + int(((elapsed_seconds - transit_seconds) / max(1.0, target_seconds - transit_seconds)) * 35)
-            )
-            badge_text = "Out for Delivery"
-            badge_class = "status-delivery"
-            badge_icon = "fas fa-motorcycle"
-            rem_mins = max(1, int(round(remaining_seconds / 60.0)))
-            status_message = "Rider is on the way to your address"
-            eta_text = f'Arriving in ~{rem_mins} min{"s" if rem_mins > 1 else ""}'
-        elif current_status == "Packed" or elapsed_seconds >= pack_seconds:
-            # Stage 2: Packing (pack_seconds -> transit_seconds)
-            effective_status = "Packed"
-            current_step = 2
-            is_delivered = False
-            progress_percent = min(
-                58, 25 + int(((elapsed_seconds - pack_seconds) / max(1.0, transit_seconds - pack_seconds)) * 33)
-            )
-            badge_text = "Packing Order"
-            badge_class = "status-packing"
-            badge_icon = "fas fa-box-open"
-            rem_mins = max(1, int(round(remaining_seconds / 60.0)))
-            status_message = "Items packed & quality checked at dark store"
-            eta_text = f"Arriving in ~{rem_mins} mins"
-        else:
-            # Stage 1: Order Placed (0 -> pack_seconds)
-            effective_status = current_status if current_status not in ("Processing", "Created") else "Order Placed"
-            current_step = 1
-            is_delivered = False
-            progress_percent = min(22, 10 + int((elapsed_seconds / max(1.0, pack_seconds)) * 12))
-            badge_text = "Order Confirmed"
-            badge_class = "status-processing"
-            badge_icon = "fas fa-receipt"
-            status_message = "Order placed & confirmed with nearby hub"
-            eta_text = f"{target_mins_int}-Min Fast Delivery"
-
-        return {
-            "current_step": current_step,
-            "effective_status": effective_status,
-            "is_cancelled": False,
-            "is_delivered": is_delivered,
-            "badge_text": badge_text,
-            "badge_class": badge_class,
-            "badge_icon": badge_icon,
-            "status_message": status_message,
-            "progress_percent": progress_percent,
-            "elapsed_seconds": int(elapsed_seconds),
-            "remaining_seconds": int(remaining_seconds),
-            "eta_text": eta_text,
-            "order_date_iso": order_date.isoformat() if hasattr(order_date, "isoformat") else str(order_date),
-            "target_minutes": profile["target"],
-            "target_seconds": int(target_seconds),
-            "pack_seconds": int(pack_seconds),
-            "transit_seconds": int(transit_seconds),
-            "step1_time": step1_time,
-            "step2_time": step2_time,
-            "step3_time": step3_time,
-            "step4_time": step4_time,
-            "step1_clock": step1_clock,
-            "step2_clock": step2_clock,
-            "step3_clock": step3_clock,
-            "step4_clock": step4_clock,
-            "delivery_duration_text": delivery_duration_text,
-            "is_simulation": True,
-        }
+        """Delegate delivery timeline computation to DeliveryTrackingService."""
+        return DeliveryTrackingService.get_delivery_tracking(
+            order_date=order_date,
+            current_status=current_status,
+            order_id=order_id,
+        )
 
     @staticmethod
     def get_order_by_id(order_id: int) -> Optional[Dict[str, Any]]:
@@ -615,71 +383,19 @@ class OrderService:
             logger.error(f"Error fetching paginated orders: {e}")
             return [], 0
 
-    VALID_ORDER_STATUSES = ["Paid", "Processing", "Packed", "Shipped", "Out for Delivery", "Delivered", "Cancelled"]
-
-    VALID_TRANSITIONS = {
-        "Paid": {"Processing", "Packed", "Shipped", "Out for Delivery", "Delivered", "Cancelled"},
-        "Processing": {"Packed", "Shipped", "Out for Delivery", "Delivered", "Cancelled"},
-        "Packed": {"Shipped", "Out for Delivery", "Delivered", "Cancelled"},
-        "Shipped": {"Out for Delivery", "Delivered", "Cancelled"},
-        "Out for Delivery": {"Delivered", "Cancelled"},
-        "Delivered": set(),  # Terminal state: cannot change
-        "Cancelled": set(),  # Terminal state: cannot change
-    }
+    VALID_ORDER_STATUSES = VALID_ORDER_STATUSES
+    VALID_TRANSITIONS = VALID_TRANSITIONS
 
     @classmethod
     def update_status(
         cls, order_id: int, status: str, expected_current_status: Optional[str] = None
     ) -> Tuple[bool, str]:
-        """
-        Atomically update status of an order within a single transaction with row-level locking.
-        Guarantees strict state transitions and prevents race conditions under concurrent requests.
-        """
-        if status not in cls.VALID_ORDER_STATUSES:
-            return False, f"Invalid status '{status}'. Must be one of: {', '.join(cls.VALID_ORDER_STATUSES)}"
-
-        try:
-            with get_db_connection() as conn:
-                with conn.cursor() as cursor:
-                    # 1. Row-level exclusive lock within transaction (prevents concurrent race conditions)
-                    cursor.execute("SELECT status FROM orders WHERE order_id = %s FOR UPDATE", (order_id,))
-                    row = cursor.fetchone()
-                    if not row:
-                        return False, f"Order #{order_id} not found"
-                    curr_status = row["status"] if isinstance(row, dict) else row[0]
-
-                    # 2. Idempotent check
-                    if curr_status == status:
-                        return True, f"Order #{order_id} is already in {status} state"
-
-                    # 3. Optimistic concurrency check (if expected status supplied)
-                    if expected_current_status and curr_status != expected_current_status:
-                        return (
-                            False,
-                            f"Conflict: Order #{order_id} status changed to '{curr_status}' by another request.",
-                        )
-
-                    # 4. Terminal state enforcement
-                    if curr_status in ["Delivered", "Cancelled"]:
-                        return False, f"Cannot change status of a {curr_status} order to {status}."
-
-                    # 5. Valid transition enforcement
-                    allowed_targets = cls.VALID_TRANSITIONS.get(curr_status, set())
-                    if status not in allowed_targets:
-                        return False, f"Invalid status transition from '{curr_status}' to '{status}'"
-
-                    # 6. Atomic write in the SAME transaction before commit
-                    cursor.execute("UPDATE orders SET status = %s WHERE order_id = %s", (status, order_id))
-                    if cursor.rowcount == 0:
-                        return False, f"Order #{order_id} not found"
-
-            # Both read, lock, validation, and write committed together atomically upon exiting with block
-            clear_analytics_cache()
-            _invalidate_analytics_redis_cache()
-            return True, f"Order #{order_id} status updated to {status}"
-        except DatabaseError as e:
-            logger.error(f"Error updating status for order #{order_id}: {e}")
-            return False, "Failed to update order status"
+        """Delegate atomic order state transitions to OrderStatusService."""
+        return OrderStatusService.update_status(
+            order_id=order_id,
+            status=status,
+            expected_current_status=expected_current_status,
+        )
 
     @staticmethod
     def get_analytics(days: int = 30) -> Dict[str, Any]:
