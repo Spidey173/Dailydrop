@@ -9,6 +9,7 @@ from core.config import Config
 from services.checkout_service import CheckoutService
 from services.idempotency_service import IdempotencyService
 from services.order_service import OrderService
+from services.webhook_service import WebhookService
 from blueprints.helpers import require_login
 from core.extensions import csrf, limiter
 
@@ -96,7 +97,7 @@ def api_razorpay_webhook() -> Tuple[Any, int]:
     signature = request.headers.get("X-Razorpay-Signature", "")
     raw_body = request.get_data()
     event_payload = request.get_json(silent=True) or {}
-    payload, status_code = CheckoutService.process_razorpay_webhook(
+    payload, status_code = WebhookService.process_razorpay_webhook(
         raw_body=raw_body,
         signature=signature,
         event_payload=event_payload,

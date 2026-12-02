@@ -105,6 +105,61 @@ class OutboxService:
         logger.debug(f"Transactional Outbox: Recorded {event_type} for {aggregate_type} #{aggregate_id} ({event_id})")
         return event_id
 
+    @classmethod
+    def record_refund_required(
+        cls,
+        payment_id: str,
+        razorpay_order_id: str,
+        user_id: Optional[int],
+        amount: float,
+        reason: str,
+        products: Any,
+        cursor: Any = None,
+    ) -> Optional[str]:
+        """
+        Atomically record a REFUND_REQUIRED event in the outbox so financial reconciliation
+        can process the refund reliably when order persistence fails post-payment.
+
+        Uses the caller's transaction cursor when supplied, or commits in a dedicated
+        transaction whose failure propagates so callers never falsely report INITIATED.
+        Returns the generated event_id when newly inserted, or None if a REFUND_REQUIRED
+        row for this payment_id was already queued (idempotent success).
+        """
+        from core.database import get_db_connection
+
+        payload = {
+            "payment_id": payment_id,
+            "razorpay_order_id": razorpay_order_id,
+            "user_id": user_id,
+            "amount": amount,
+            "reason": reason,
+            "products": products,
+        }
+        try:
+            if cursor is not None:
+                return cls.record_event(
+                    cursor=cursor,
+                    event_type="REFUND_REQUIRED",
+                    aggregate_type="payment",
+                    aggregate_id=payment_id,
+                    payload=payload,
+                )
+            with get_db_connection() as conn:
+                with conn.cursor() as tx_cursor:
+                    return cls.record_event(
+                        cursor=tx_cursor,
+                        event_type="REFUND_REQUIRED",
+                        aggregate_type="payment",
+                        aggregate_id=payment_id,
+                        payload=payload,
+                    )
+        except Exception as outbox_err:
+            logger.error(
+                f"CRITICAL: Failed to persist REFUND_REQUIRED outbox event for Razorpay payment {payment_id} "
+                f"(order {razorpay_order_id}): {outbox_err}"
+            )
+            raise
+
     @staticmethod
     def fetch_pending_events(limit: int = 50) -> List[Dict[str, Any]]:
         """Fetch unhandled outbox events ready for dispatch (read-only inspection)."""

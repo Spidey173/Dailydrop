@@ -347,3 +347,34 @@ class PaymentService:
         except requests.RequestException as exc:
             logger.error("Network error initiating refund for payment %s: %s", payment_id, exc)
             return False, f"Payment gateway connection error: {exc}", None
+
+    @staticmethod
+    def validate_snapshot_total(products: Any, pending_total: float) -> Tuple[bool, float]:
+        """
+        Validate that pending_orders carries a complete, internally consistent price snapshot
+        captured at checkout creation (sum(item.price * qty) + delivery_fee == pending_total).
+        """
+        from decimal import InvalidOperation
+        from services.catalog_validation_service import DELIVERY_FEE, DELIVERY_THRESHOLD, FREE_FEE
+
+        if not isinstance(products, list) or not products or pending_total <= 0:
+            return False, 0.0
+
+        subtotal = Decimal("0.00")
+        for item in products:
+            if not isinstance(item, dict) or item.get("price") is None:
+                return False, 0.0
+            try:
+                price_dec = CurrencyService.to_decimal(item["price"])
+                qty = int(item.get("quantity", 1))
+            except (ValueError, TypeError, InvalidOperation):
+                return False, 0.0
+            if price_dec <= Decimal("0.00") or qty <= 0:
+                return False, 0.0
+            subtotal += CurrencyService.round_money(price_dec * Decimal(qty))
+
+        fee = FREE_FEE if subtotal >= DELIVERY_THRESHOLD else DELIVERY_FEE
+        snapshot_total = float(CurrencyService.round_money(subtotal + fee))
+        if abs(snapshot_total - float(pending_total)) > 0.01:
+            return False, 0.0
+        return True, snapshot_total
