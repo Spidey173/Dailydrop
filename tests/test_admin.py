@@ -422,3 +422,43 @@ def test_admin_add_and_edit_product_decimal_validation_and_persistence(admin_cli
             row = cur.fetchone()
             assert row[0] == "Decimal Partial Edited"
             assert row[1] == Decimal("299.45")
+
+
+def test_admin_dashboard_cohort_and_market_basket_states(admin_client):
+    """Dashboard shows clean empty state when no data, and populates cohort + pairs from active orders."""
+    from repositories.analytics_repository import clear_analytics_cache
+    from services.order_service import OrderService
+
+    clear_analytics_cache()
+    empty_res = admin_client.get("/admin/dashboard")
+    assert empty_res.status_code == 200
+    empty_html = empty_res.get_data(as_text=True)
+    assert "Cohort matrix recalculating in background" not in empty_html
+    assert "Market basket affinity calculation loading" not in empty_html
+    assert "No cohort retention data yet." in empty_html
+    assert "No co-purchase pairs yet." in empty_html
+
+    # Place one multi-item order (Processing status) -> both cohort_matrix and market_basket populate
+    ok, msg, _ = OrderService.create_order(
+        user_id=2,
+        full_name="Basket Tester",
+        phone_number="9876543210",
+        address="10 MG Road, Bangalore",
+        products=[
+            {"product_id": 1, "quantity": 1},
+            {"product_id": 2, "quantity": 1},
+        ],
+        total_amount=500.0,
+        payment_method="COD",
+        status="Processing",
+    )
+    assert ok, msg
+
+    clear_analytics_cache()
+    populated_res = admin_client.get("/admin/dashboard")
+    assert populated_res.status_code == 200
+    populated_html = populated_res.get_data(as_text=True)
+    assert "No cohort retention data yet." not in populated_html
+    assert "No co-purchase pairs yet." not in populated_html
+    assert "100.0%" in populated_html
+    assert "1 orders" in populated_html
