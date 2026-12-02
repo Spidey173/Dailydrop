@@ -312,7 +312,7 @@ def process_and_persist_image(file_storage) -> str:
                 f.write(compressed_bytes)
         except ValueError:
             raise
-        except Exception as backup_err:
+        except OSError as backup_err:
             logger.warning(f"Could not save local disk backup: {backup_err}")
 
     return data_url

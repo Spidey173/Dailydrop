@@ -444,7 +444,7 @@ class CheckoutService:
         if isinstance(products, str):
             try:
                 products = json.loads(products)
-            except Exception:
+            except (json.JSONDecodeError, TypeError):
                 products = []
 
         if not isinstance(products, list):
@@ -676,7 +676,11 @@ class CheckoutService:
                     try:
                         OutboxService.relay_events(limit=5)
                     except Exception:
-                        pass
+                        logger.warning(
+                            "Webhook: Immediate outbox relay failed for order #%s; worker will retry",
+                            ord_id,
+                            exc_info=True,
+                        )
                     return {"status": "already_processed", "order_id": ord_id}, 200
             except Exception as q_err:
                 logger.error(f"Webhook error querying existing orders: {q_err}")
@@ -699,6 +703,12 @@ class CheckoutService:
                         products=products if products is not None else [],
                     )
                 except Exception:
+                    logger.error(
+                        "Webhook: Refund outbox persistence failed for payment %s (order %s)",
+                        refund_payment_id,
+                        order_ref or "missing",
+                        exc_info=True,
+                    )
                     return (
                         {
                             "status": "refund_persistence_failed",
@@ -748,7 +758,7 @@ class CheckoutService:
 
             try:
                 p_items = json.loads(p_raw) if isinstance(p_raw, str) else p_raw
-            except Exception:
+            except (json.JSONDecodeError, TypeError):
                 p_items = []
 
             refund_amount = gateway_amount if gateway_amount > 0 else p_tot
