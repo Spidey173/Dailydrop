@@ -193,3 +193,16 @@ def test_admin_post_routes_enforce_csrf_and_accept_valid_token():
         # 8. /api/v1/admin/products/<id>/delete
         assert client.post(f"/api/v1/admin/products/{pid}/delete", json={}).status_code == 400
         assert client.post(f"/api/v1/admin/products/{pid}/delete", json={}, headers=headers).status_code == 200
+
+
+def test_admin_common_js_csv_export_uses_template_literal_and_computed_sla():
+    """F10: common.js CSV export must use a template literal and compute SLA from citySla data (no hardcoded 97.9%)."""
+    from pathlib import Path
+
+    common_js = Path(__file__).resolve().parent.parent / "static" / "js" / "admin" / "common.js"
+    content = common_js.read_text(encoding="utf-8")
+
+    assert "'₹${stats.total_revenue" not in content
+    assert "97.9%" not in content
+    assert "`₹${stats.total_revenue || 0}," in content
+    assert "${overallSlaLabel}" in content
