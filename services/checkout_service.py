@@ -49,58 +49,49 @@ class CheckoutService:
         currency = data.get("currency", "INR")
         notes = data.get("notes", {})
 
-        if products:
-            # DailyDrop cart products: Authoritative calculation strictly overrides client payloads
-            valid, err_msg, subtotal, fee, final_total = PaymentService.calculate_authoritative_total(products)
-            if not valid:
-                if idempotency_key:
-                    IdempotencyService.release(idempotency_key)
-                return {"success": False, "error": err_msg, "message": err_msg}, 400
+        if not products or not isinstance(products, list):
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return (
+                {
+                    "success": False,
+                    "error": "Missing products",
+                    "message": "A non-empty products list is required to create a payment order.",
+                },
+                400,
+            )
 
-            amount_in_paise = CurrencyService.to_paise(final_total)
-            if amount_in_paise < 100:
-                if idempotency_key:
-                    IdempotencyService.release(idempotency_key)
-                return (
-                    {"success": False, "error": "Amount too small", "message": "Amount must be at least 100 paise"},
-                    400,
-                )
+        # DailyDrop cart products: Authoritative calculation strictly overrides client payloads
+        valid, err_msg, subtotal, fee, final_total = PaymentService.calculate_authoritative_total(products)
+        if not valid:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return {"success": False, "error": err_msg, "message": err_msg}, 400
 
-            # If client also supplied an amount, verify it matches authoritative total to reject tampering
-            if "amount" in data:
-                try:
-                    client_paise = int(data["amount"])
-                    if client_paise != amount_in_paise:
-                        if idempotency_key:
-                            IdempotencyService.release(idempotency_key)
-                        return (
-                            {
-                                "success": False,
-                                "error": "Price tampering detected",
-                                "message": f"Client amount ({client_paise} paise) does not match authoritative total ({amount_in_paise} paise).",
-                            },
-                            400,
-                        )
-                except (ValueError, TypeError):
+        amount_in_paise = CurrencyService.to_paise(final_total)
+        if amount_in_paise < 100:
+            if idempotency_key:
+                IdempotencyService.release(idempotency_key)
+            return (
+                {"success": False, "error": "Amount too small", "message": "Amount must be at least 100 paise"},
+                400,
+            )
+
+        # If client also supplied an amount, verify it matches authoritative total to reject tampering
+        if "amount" in data:
+            try:
+                client_paise = int(data["amount"])
+                if client_paise != amount_in_paise:
                     if idempotency_key:
                         IdempotencyService.release(idempotency_key)
                     return (
                         {
                             "success": False,
-                            "error": "Invalid amount",
-                            "message": "Amount must be an integer representing paise",
+                            "error": "Price tampering detected",
+                            "message": f"Client amount ({client_paise} paise) does not match authoritative total ({amount_in_paise} paise).",
                         },
                         400,
                     )
-
-            user_prefix = user_id if user_id is not None else "anon"
-            receipt = data.get("receipt", f"rcpt_u{user_prefix}_{int(time.time())}")
-            notes.update({"user_id": str(user_prefix), "phone": data.get("phone_number", "")})
-
-        elif "amount" in data:
-            # Direct amount provided in paise (for standalone charges without cart items)
-            try:
-                amount_in_paise = int(data["amount"])
             except (ValueError, TypeError):
                 if idempotency_key:
                     IdempotencyService.release(idempotency_key)
@@ -113,30 +104,9 @@ class CheckoutService:
                     400,
                 )
 
-            if amount_in_paise < 100:
-                if idempotency_key:
-                    IdempotencyService.release(idempotency_key)
-                return (
-                    {"success": False, "error": "Amount too small", "message": "Amount must be at least 100 paise"},
-                    400,
-                )
-
-            receipt = data.get("receipt", f"rcpt_{int(time.time())}")
-            subtotal = float(CurrencyService.from_paise(amount_in_paise))
-            fee = 0.0
-            final_total = subtotal
-
-        else:
-            if idempotency_key:
-                IdempotencyService.release(idempotency_key)
-            return (
-                {
-                    "success": False,
-                    "error": "Missing parameters",
-                    "message": "Either amount (in paise) or products list must be provided",
-                },
-                400,
-            )
+        user_prefix = user_id if user_id is not None else "anon"
+        receipt = data.get("receipt", f"rcpt_u{user_prefix}_{int(time.time())}")
+        notes.update({"user_id": str(user_prefix), "phone": data.get("phone_number", "")})
 
         # Call PaymentService to create the order with Razorpay
         success, message, rzp_order, status_code = PaymentService.create_order(
@@ -420,9 +390,9 @@ class CheckoutService:
                 payment_id=razorpay_payment_id,
                 razorpay_order_id=razorpay_order_id,
                 user_id=user_id,
-                amount=float(data.get("amount", 0.0) or 0.0),
+                amount=0.0,
                 reason="No pending order found for verified payment",
-                products=data.get("products", []),
+                products=[],
                 success_payload={
                     "success": False,
                     "refund_status": "INITIATED",
@@ -447,7 +417,8 @@ class CheckoutService:
                 403,
             )
 
-        # Extract cart products from pending order
+        # Extract cart products strictly from server-created pending_orders snapshot
+        # (never fall back to client request body products or prices)
         products = pending.get("products_data", [])
         if isinstance(products, str):
             try:
@@ -455,8 +426,8 @@ class CheckoutService:
             except Exception:
                 products = []
 
-        if not products:
-            products = data.get("products", [])
+        if not isinstance(products, list):
+            products = []
 
         pending_total = float(pending.get("total_amount", 0.0))
 
@@ -482,9 +453,9 @@ class CheckoutService:
             )
 
         # 6. Use pending_orders price snapshot taken at checkout creation as the authoritative amount.
-        # If the snapshot is incomplete or inconsistent, verify against catalog and enqueue a refund on mismatch.
+        # use_snapshot_prices=True is only permitted when products came from a non-empty server-side snapshot.
         snapshot_ok, snapshot_total = CheckoutService._validate_snapshot_total(products, pending_total)
-        if snapshot_ok:
+        if snapshot_ok and bool(products):
             final_total = snapshot_total
             use_snapshot_prices = True
         else:

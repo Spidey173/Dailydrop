@@ -453,3 +453,106 @@ def test_api_verify_payment_rejects_tampered_pending_amount(test_app, auth_clien
     data = resp.get_json()
     assert data["success"] is False
     assert "mismatch" in (data.get("error", "") or data.get("message", "")).lower()
+
+
+def test_verify_payment_ignores_forged_body_products_and_prices(auth_client):
+    """
+    F1 regression test: client pays for a cheap item (or has an empty pending snapshot) and posts
+    forged expensive products/prices in verify_payment body -> must NEVER create an order at forged prices.
+    """
+    from core.database import get_db_connection
+    from psycopg2.extras import RealDictCursor
+    from repositories.order_repository import get_order_items
+
+    key_secret = Config.RAZORPAY_KEY_SECRET or "test_secret_f1_bypass"
+    Config.RAZORPAY_KEY_SECRET = key_secret
+
+    cheap_pid = add_product(name="Cheap Salt Pack", price=20.00, category="Grocery", stock=20)
+    expensive_pid = add_product(name="Luxury Saffron Box", price=1500.00, category="Grocery", stock=10)
+    assert cheap_pid is not None and expensive_pid is not None
+
+    # Case A: Server pending snapshot has Cheap Salt Pack (20 + 30 fee = 50),
+    # attacker posts forged Luxury Saffron Box at price 20.00 in verify_payment body.
+    order_a = "order_f1_forged_body_a"
+    pay_a = "pay_f1_forged_body_a"
+    sig_a = hmac.new(key_secret.encode("utf-8"), f"{order_a}|{pay_a}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+    save_pending_order(
+        razorpay_order_id=order_a,
+        user_id=1,
+        full_name="F1 Tester",
+        phone_number="9876543210",
+        address="123 Security Way",
+        products=[{"product_id": cheap_pid, "name": "Cheap Salt Pack", "price": 20.0, "quantity": 1}],
+        total_amount=50.0,
+    )
+
+    resp_a = auth_client.post(
+        "/api/verify-payment",
+        json={
+            "razorpay_order_id": order_a,
+            "razorpay_payment_id": pay_a,
+            "razorpay_signature": sig_a,
+            "products": [{"product_id": expensive_pid, "name": "Luxury Saffron Box", "price": 20.0, "quantity": 1}],
+        },
+    )
+    assert resp_a.status_code == 200
+    order_id_a = resp_a.get_json()["order_id"]
+    items_a = get_order_items(order_id_a)
+    assert len(items_a) == 1
+    assert items_a[0]["product_id"] == cheap_pid
+    assert items_a[0]["price"] == 20.0
+
+    # Case B: Pending row has empty products_data and small amount (31.00);
+    # attacker posts forged Luxury Saffron Box at price 1.00 in verify_payment body.
+    order_b = "order_f1_empty_pending_b"
+    pay_b = "pay_f1_empty_pending_b"
+    sig_b = hmac.new(key_secret.encode("utf-8"), f"{order_b}|{pay_b}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+    save_pending_order(
+        razorpay_order_id=order_b,
+        user_id=1,
+        full_name="F1 Tester",
+        phone_number="9876543210",
+        address="123 Security Way",
+        products=[],
+        total_amount=31.0,
+    )
+
+    resp_b = auth_client.post(
+        "/api/verify-payment",
+        json={
+            "razorpay_order_id": order_b,
+            "razorpay_payment_id": pay_b,
+            "razorpay_signature": sig_b,
+            "products": [{"product_id": expensive_pid, "name": "Luxury Saffron Box", "price": 1.0, "quantity": 1}],
+        },
+    )
+    assert resp_b.status_code == 400
+    data_b = resp_b.get_json()
+    assert data_b["success"] is False
+    assert data_b["refund_status"] == "INITIATED"
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT * FROM orders WHERE payment_id = %s", (pay_b,))
+            assert cur.fetchone() is None
+            cur.execute(
+                "SELECT * FROM outbox_events WHERE event_type = 'REFUND_REQUIRED' AND aggregate_id = %s",
+                (pay_b,),
+            )
+            refund_rows = cur.fetchall()
+            assert len(refund_rows) == 1
+
+
+def test_api_create_order_rejects_amount_only_without_products(auth_client, monkeypatch):
+    """F1 regression test: amount-only /api/create-order without products must be rejected with HTTP 400."""
+    from unittest.mock import MagicMock
+
+    mock_rzp = MagicMock()
+    monkeypatch.setattr(PaymentService, "create_order", mock_rzp)
+
+    resp = auth_client.post("/api/create-order", json={"amount": 3100, "currency": "INR"})
+    assert resp.status_code == 400
+    assert resp.get_json()["success"] is False
+    mock_rzp.assert_not_called()
