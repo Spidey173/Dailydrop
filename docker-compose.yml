@@ -2,6 +2,12 @@ x-app-env: &app-env
   FLASK_ENV: ${FLASK_ENV:-development}
   DATABASE_URL: postgresql://dailydrop:dailydrop_dev_password@postgres:5432/dailydrop
   REDIS_URL: redis://redis:6379/0
+  SMTP_HOST: ${SMTP_HOST:-mailhog}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  SMTP_FROM: ${SMTP_FROM:-orders@dailydrop.local}
+  SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
 
 services:
   postgres:
@@ -35,6 +41,14 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: dailydrop-mailhog
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
 
   migrate:
     build: .
@@ -87,6 +101,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      mailhog:
+        condition: service_started
       migrate:
         condition: service_completed_successfully
 
