@@ -377,13 +377,13 @@ def test_webhook_replay_yields_single_refund_row(client, monkeypatch):
 
     with patch("services.order_service.OrderService.create_order", return_value=(False, "Out of stock", None)):
         client.post(
-            "/api/razorpay-webhook",
+            "/api/v1/payment/webhook",
             data=raw_body,
             content_type="application/json",
             headers={"X-Razorpay-Signature": sig},
         )
         client.post(
-            "/api/razorpay-webhook",
+            "/api/v1/payment/webhook",
             data=raw_body,
             content_type="application/json",
             headers={"X-Razorpay-Signature": sig},
@@ -407,7 +407,7 @@ def _signed_webhook_post(client, secret: str, event: dict):
     raw_body = json.dumps(event).encode("utf-8")
     sig = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
     return client.post(
-        "/api/razorpay-webhook",
+        "/api/v1/payment/webhook",
         data=raw_body,
         content_type="application/json",
         headers={"X-Razorpay-Signature": sig},

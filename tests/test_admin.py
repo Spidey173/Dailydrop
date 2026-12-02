@@ -178,7 +178,7 @@ def test_admin_post_routes_enforce_csrf_and_accept_valid_token():
         )
 
         # 6. /api/v1/admin/messages/<id>/delete
-        ContactService.submit_contact_form("CSRF Sender", "csrf@example.com", "9876543210", "Help", "CSRF test msg")
+        ContactService.submit_message(None, "CSRF Sender", "csrf@example.com", "9876543210", "Help", "CSRF test msg")
         msgs = ContactService.get_all_messages()
         msg_id = msgs[0]["id"]
         assert client.post(f"/api/v1/admin/messages/{msg_id}/delete", json={}).status_code == 400
