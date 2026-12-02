@@ -255,3 +255,80 @@ def test_outbox_relay_loop_graceful_shutdown():
             timer.cancel()
 
     assert processed == 1
+
+
+def test_order_create_records_customer_email_for_confirmation_relay():
+    """OrderService.create_order must include customer email in ORDER_CREATED so confirmations reach SMTP/MailHog."""
+    from services.auth_service import AuthService
+    from services.order_service import OrderService
+
+    _, _, user_id = AuthService.register_user("Email Relay User", "email_relay@example.com", "Password@1234")
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT product_id, name, price FROM products WHERE stock >= 5 LIMIT 1")
+            row = cur.fetchone()
+            pid = row["product_id"] if isinstance(row, dict) else row[0]
+            pname = row["name"] if isinstance(row, dict) else row[1]
+            price = float(row["price"] if isinstance(row, dict) else row[2])
+
+    total = price if price >= 500.0 else price + 30.0
+    with patch("services.task_service.TaskService.enqueue_order_confirmation", return_value=True) as mock_confirm:
+        ok, msg, order_id = OrderService.create_order(
+            user_id=user_id,
+            full_name="Email Relay User",
+            phone_number="9876543210",
+            address="100 MailHog Lane, Bangalore - 560001",
+            products=[{"product_id": pid, "name": pname, "quantity": 1}],
+            total_amount=total,
+            payment_method="COD",
+        )
+    assert ok is True, msg
+    mock_confirm.assert_called_once()
+    call_kwargs = mock_confirm.call_args.kwargs
+    assert call_kwargs["recipient_email"] == "email_relay@example.com"
+    assert call_kwargs["order_id"] == order_id
+
+
+def test_outbox_relay_refund_required_retries_and_dead_letters_loudly(caplog):
+    """Failing REFUND_REQUIRED initiates exponential backoff retries and logs DEAD_LETTER after max_retries."""
+    import logging
+
+    payment_id = "pay_refund_dlq_001"
+    event_id = _record(
+        "REFUND_REQUIRED",
+        "payment",
+        payment_id,
+        {
+            "payment_id": payment_id,
+            "razorpay_order_id": "rzp_ord_dlq_001",
+            "amount": 250.0,
+            "reason": "Gateway timeout",
+        },
+    )
+
+    max_retries = 3
+    with (
+        caplog.at_level(logging.ERROR),
+        patch(
+            "services.payment_service.PaymentService.initiate_refund",
+            return_value=(False, "Razorpay refund API error 502", None),
+        ) as mock_refund,
+    ):
+        for attempt in range(max_retries):
+            if attempt > 0:
+                with get_db_connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "UPDATE outbox_events SET next_retry_at = CURRENT_TIMESTAMP - INTERVAL '1 second' "
+                            "WHERE event_id = %s",
+                            (event_id,),
+                        )
+            OutboxService.relay_events(limit=10, max_retries=max_retries, backoff_base_seconds=1.0)
+
+    assert mock_refund.call_count == max_retries
+    row = _fetch_event(event_id)
+    assert row["status"] == "DEAD_LETTER"
+    assert row["retry_count"] == max_retries
+    assert "Razorpay refund API error 502" in (row["error_message"] or "")
+    assert any("DEAD_LETTER" in rec.message and event_id in rec.message for rec in caplog.records)
+    assert OutboxService.claim_pending_events(limit=10) == []

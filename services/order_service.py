@@ -211,9 +211,17 @@ class OrderService:
                     )
 
                     # 4. Transactional Outbox Pattern: Atomic event registration
+                    customer_email: Optional[str] = None
+                    if user_id:
+                        cursor.execute("SELECT email FROM users WHERE id = %s", (user_id,))
+                        user_row = cursor.fetchone()
+                        if user_row:
+                            customer_email = user_row["email"] if isinstance(user_row, dict) else user_row[0]
+
                     outbox_payload = {
                         "order_id": order_id,
                         "user_id": user_id,
+                        "email": customer_email,
                         "full_name": full_name,
                         "phone_number": phone_number,
                         "address": address,

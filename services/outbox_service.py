@@ -435,7 +435,19 @@ class OutboxService:
             try:
                 if event_type in ("ORDER_CREATED", "PAYMENT_CAPTURED"):
                     order_id = payload.get("order_id")
-                    recipient_email = payload.get("email") or payload.get("phone_number")
+                    recipient_email = payload.get("email")
+                    if not recipient_email and payload.get("user_id") is not None:
+                        try:
+                            from core.database import DatabaseError
+                            from repositories.user_repository import get_user_by_id
+
+                            user = get_user_by_id(int(payload["user_id"]))
+                            if user and user.get("email"):
+                                recipient_email = user["email"]
+                        except (ValueError, TypeError, DatabaseError) as user_err:
+                            logger.warning("Could not resolve customer email for order %s: %s", order_id, user_err)
+                    if not recipient_email:
+                        recipient_email = payload.get("phone_number")
                     recipient_name = payload.get("full_name", "Customer")
                     products = payload.get("products", [])
 
