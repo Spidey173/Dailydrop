@@ -700,3 +700,65 @@ def test_no_external_cdn_asset_urls_in_templates_or_js():
     script_src = next((p.strip() for p in csp.split(";") if p.strip().startswith("script-src ")), "")
     external_script_hosts = [tok for tok in script_src.split()[1:] if tok.startswith(("http://", "https://"))]
     assert external_script_hosts == ["https://checkout.razorpay.com"]
+
+
+def test_storefront_pages_render_csrf_meta_and_mutations_require_token():
+    """Verify storefront/info pages emit csrf-token meta and wishlist/order mutations enforce it."""
+    import re
+
+    app = create_app("testing")
+    app.config["WTF_CSRF_ENABLED"] = True
+
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["user_id"] = 2
+            sess["name"] = "Demo Customer"
+            sess["email"] = "demo_dailydrop@gmail.com"
+            sess["user_role"] = "customer"
+
+        tokens = {}
+        for route in ("/index", "/wishlist", "/cart", "/orders", "/about_us", "/contact_us", "/faqs", "/grocery"):
+            res = client.get(route)
+            assert res.status_code == 200, f"Unexpected status {res.status_code} on {route}"
+            html = res.get_data(as_text=True)
+            match = re.search(r'<meta\s+name="csrf-token"\s+content="([^"]+)"', html)
+            assert match is not None, f"Missing csrf-token meta tag on {route}"
+            tokens[route] = match.group(1)
+
+        # Wishlist toggle without CSRF fails 400; with token from /index succeeds 200
+        assert client.post("/api/v1/wishlist/toggle", json={"product_id": 1}).status_code == 400
+        res_toggle = client.post(
+            "/api/v1/wishlist/toggle",
+            json={"product_id": 1},
+            headers={"X-CSRFToken": tokens["/index"]},
+        )
+        assert res_toggle.status_code == 200
+        assert res_toggle.get_json()["success"] is True
+
+        # Wishlist remove without CSRF fails 400; with token from /wishlist succeeds 200
+        assert client.post("/api/v1/wishlist/remove", json={"product_id": 1}).status_code == 400
+        res_remove = client.post(
+            "/api/v1/wishlist/remove",
+            json={"product_id": 1},
+            headers={"X-CSRFToken": tokens["/wishlist"]},
+        )
+        assert res_remove.status_code == 200
+        assert res_remove.get_json()["success"] is True
+
+        # Cart order placement without CSRF fails 400; with token from /cart succeeds 200
+        order_payload = {
+            "full_name": "Demo Customer",
+            "phone_number": "9876543210",
+            "address": "123 CSRF Lane, Bangalore",
+            "city": "Bangalore",
+            "payment_method": "COD",
+            "products": [{"id": 1, "product_id": 1, "quantity": 1}],
+        }
+        assert client.post("/place_order", json=order_payload).status_code == 400
+        res_order = client.post(
+            "/place_order",
+            json=order_payload,
+            headers={"X-CSRFToken": tokens["/cart"]},
+        )
+        assert res_order.status_code == 200
+        assert res_order.get_json()["success"] is True
