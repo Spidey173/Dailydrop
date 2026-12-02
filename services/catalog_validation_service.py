@@ -8,6 +8,8 @@ import logging
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
+import psycopg2
+from psycopg2 import errors as pg_errors
 from services.currency_service import CurrencyService
 
 logger = logging.getLogger(__name__)
@@ -80,6 +82,13 @@ class CatalogValidationService:
                 for r in cursor.fetchall():
                     pid_val = r["product_id"] if isinstance(r, dict) else r[0]
                     products_by_id[pid_val] = r
+            except (
+                psycopg2.OperationalError,
+                psycopg2.InterfaceError,
+                pg_errors.DeadlockDetected,
+                pg_errors.SerializationFailure,
+            ):
+                raise
             except Exception as db_err:
                 logger.error(f"Database error during batch product lookup: {db_err}")
                 return ValidationResult(False, "Database error during catalog lookup", [], {}, 0.0)

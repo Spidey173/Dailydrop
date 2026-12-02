@@ -19,7 +19,7 @@ from repositories.order_repository import (
 )
 from services.currency_service import CurrencyService
 from services.idempotency_service import IdempotencyService
-from services.order_service import OrderService
+from services.order_service import OrderService, RetryableOrderError, is_transient_order_error
 from services.outbox_service import OutboxService
 from services.payment_service import PaymentService
 
@@ -521,23 +521,61 @@ class CheckoutService:
         address = pending.get("address") or data.get("address", "")
         city = data.get("city") or (pending.get("city") if pending else None)
 
-        success, message, order_id = OrderService.create_order(
-            user_id=user_id,
-            full_name=full_name,
-            phone_number=phone_number,
-            address=address,
-            products=products,
-            total_amount=final_total,
-            payment_method="Razorpay",
-            payment_id=razorpay_payment_id,
-            status="Paid",
-            city=city,
-            use_snapshot_prices=use_snapshot_prices,
-        )
+        try:
+            order_result = OrderService.create_order(
+                user_id=user_id,
+                full_name=full_name,
+                phone_number=phone_number,
+                address=address,
+                products=products,
+                total_amount=final_total,
+                payment_method="Razorpay",
+                payment_id=razorpay_payment_id,
+                status="Paid",
+                city=city,
+                use_snapshot_prices=use_snapshot_prices,
+                raise_on_transient=True,
+            )
+            success, message, order_id = order_result
+        except Exception as order_exc:
+            if is_transient_order_error(order_exc):
+                logger.warning(
+                    f"Transient error fulfilling verified payment {razorpay_payment_id} "
+                    f"(order {razorpay_order_id}); asking client to retry: {order_exc}"
+                )
+                if idempotency_key:
+                    IdempotencyService.release(idempotency_key)
+                return (
+                    {
+                        "success": False,
+                        "status": "retry",
+                        "retryable": True,
+                        "payment_id": razorpay_payment_id,
+                        "razorpay_order_id": razorpay_order_id,
+                        "error": "Temporary service unavailability",
+                        "message": "Temporary database issue confirming your order. Please retry payment verification.",
+                    },
+                    503,
+                )
+            raise
 
         if not success:
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
+
+            if getattr(order_result, "retryable", False):
+                return (
+                    {
+                        "success": False,
+                        "status": "retry",
+                        "retryable": True,
+                        "payment_id": razorpay_payment_id,
+                        "razorpay_order_id": razorpay_order_id,
+                        "error": "Temporary service unavailability",
+                        "message": "Temporary database issue confirming your order. Please retry payment verification.",
+                    },
+                    503,
+                )
 
             return CheckoutService._record_refund_or_500(
                 payment_id=razorpay_payment_id,
@@ -726,25 +764,50 @@ class CheckoutService:
 
             snapshot_ok, snapshot_total = CheckoutService._validate_snapshot_total(p_items, p_tot)
             rec_total = snapshot_total if snapshot_ok else p_tot
-            rec_success, rec_msg, rec_order_id = OrderService.create_order(
-                user_id=u_id,
-                full_name=f_name,
-                phone_number=p_phone,
-                address=p_addr,
-                products=p_items,
-                total_amount=rec_total,
-                payment_method="Razorpay",
-                payment_id=refund_payment_id,
-                status="Paid",
-                city=p_city,
-                use_snapshot_prices=snapshot_ok,
-            )
+            try:
+                rec_result = OrderService.create_order(
+                    user_id=u_id,
+                    full_name=f_name,
+                    phone_number=p_phone,
+                    address=p_addr,
+                    products=p_items,
+                    total_amount=rec_total,
+                    payment_method="Razorpay",
+                    payment_id=refund_payment_id,
+                    status="Paid",
+                    city=p_city,
+                    use_snapshot_prices=snapshot_ok,
+                    raise_on_transient=True,
+                )
+                rec_success, rec_msg, rec_order_id = rec_result
+            except Exception as rec_exc:
+                if is_transient_order_error(rec_exc) or isinstance(rec_exc, RetryableOrderError):
+                    logger.warning(
+                        f"Webhook: Transient error recovering order for payment {refund_payment_id}; "
+                        f"returning 500 for gateway retry without refunding: {rec_exc}"
+                    )
+                    return {
+                        "status": "retryable_error",
+                        "retryable": True,
+                        "payment_id": refund_payment_id,
+                        "error": "Temporary error creating order; retry webhook",
+                    }, 500
+                raise
+
             if rec_success:
                 delete_pending_order(rzp_order_id)
                 logger.info(
                     f"Webhook: Successfully recovered disconnected customer order #{rec_order_id} for user #{u_id}"
                 )
                 return {"status": "order_recovered", "order_id": rec_order_id}, 200
+
+            if getattr(rec_result, "retryable", False):
+                return {
+                    "status": "retryable_error",
+                    "retryable": True,
+                    "payment_id": refund_payment_id,
+                    "error": "Temporary error creating order; retry webhook",
+                }, 500
 
             return _enqueue_webhook_refund(
                 reason=rec_msg or "Webhook order creation failed",

@@ -8,6 +8,9 @@ import json
 import logging
 from typing import Optional, List, Dict, Any, Tuple
 
+import psycopg2
+from psycopg2 import errors as pg_errors, pool as pg_pool
+
 from core.cache_codec import (
     analytics_cache_key as _analytics_cache_key,
     get_cached_analytics,
@@ -21,6 +24,43 @@ from repositories.order_repository import get_all_orders_with_user_info
 from services.currency_service import CurrencyService
 
 logger = logging.getLogger(__name__)
+
+
+class RetryableOrderError(Exception):
+    """Raised when order creation fails due to a transient database or pool error."""
+
+
+class OrderCreateResult(tuple):
+    """3-tuple (success, message, order_id) carrying a `retryable` attribute for transient failures."""
+
+    retryable: bool
+
+    def __new__(cls, success: bool, message: str, order_id: Optional[int], retryable: bool = False):
+        inst = super().__new__(cls, (success, message, order_id))
+        inst.retryable = retryable
+        return inst
+
+
+_TRANSIENT_DB_EXCEPTIONS = (
+    psycopg2.OperationalError,
+    psycopg2.InterfaceError,
+    pg_pool.PoolError,
+    pg_errors.DeadlockDetected,
+    pg_errors.SerializationFailure,
+    RetryableOrderError,
+)
+
+
+def is_transient_order_error(exc: BaseException) -> bool:
+    """Return True if exc or its cause/context chain is a transient DB/pool failure."""
+    cur: Optional[BaseException] = exc
+    for _ in range(6):
+        if cur is None:
+            break
+        if isinstance(cur, _TRANSIENT_DB_EXCEPTIONS):
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
 
 
 def _get_cached_analytics(key: str) -> Optional[Any]:
@@ -51,6 +91,7 @@ class OrderService:
         status: str = "Processing",
         city: Optional[str] = None,
         use_snapshot_prices: bool = False,
+        raise_on_transient: bool = False,
     ) -> Tuple[bool, str, Optional[int]]:
         """
         Validate and save a customer order by orchestrating modular domain services:
@@ -143,7 +184,7 @@ class OrderService:
                     item_names = getattr(cart_res, "item_names", {})
                     if not valid:
                         conn.rollback()
-                        return False, err or "Catalog validation failed", None
+                        return OrderCreateResult(False, err or "Catalog validation failed", None, retryable=False)
 
                     # 2. Inventory Reservation (Redis Lua Fast-Reject + PostgreSQL Atomic Lock)
                     res_ok, res_err, redis_decrements = InventoryReservationService.reserve_inventory(
@@ -154,7 +195,9 @@ class OrderService:
                         item_names=item_names,
                     )
                     if not res_ok:
-                        return False, res_err or "Inventory reservation failed", None
+                        return OrderCreateResult(
+                            False, res_err or "Inventory reservation failed", None, retryable=False
+                        )
 
                     # 3. Order Master & Item Persistence
                     products_json = json.dumps(resolved_items)
@@ -214,12 +257,17 @@ class OrderService:
             logger.info(
                 f"Order #{order_id} ({payment_method}) placed successfully with {len(resolved_items)} items for user #{user_id}"
             )
-            return True, "Order placed successfully", order_id
+            return OrderCreateResult(True, "Order placed successfully", order_id, retryable=False)
 
         except (DatabaseError, Exception) as e:
             InventoryReservationService.rollback_reservations(redis_decrements)
+            if is_transient_order_error(e):
+                logger.warning(f"Transient database error saving order: {e}")
+                if raise_on_transient:
+                    raise RetryableOrderError(str(e)) from e
+                return OrderCreateResult(False, "Temporary database error. Please retry.", None, retryable=True)
             logger.error(f"Error saving order: {e}")
-            return False, "Failed to save order to database", None
+            return OrderCreateResult(False, "Failed to save order to database", None, retryable=False)
 
     SCHEDULE_PROFILES: List[Dict[str, Any]] = [
         # Distinct fulfillment curves tailored per order (all guaranteed strictly under 10 minutes)

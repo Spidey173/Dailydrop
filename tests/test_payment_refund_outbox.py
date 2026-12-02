@@ -755,3 +755,156 @@ def test_order_paid_payment_captured_and_verify_payment_yield_single_refund(clie
             rows = cur.fetchall()
     assert len(rows) == 1
     assert rows[0]["aggregate_id"] == pay_id
+
+
+def test_verify_payment_transient_operational_error_returns_503_no_refund(client, monkeypatch):
+    """RA-2: OperationalError inside create_order returns 503 retryable response and writes no REFUND_REQUIRED row."""
+    import psycopg2
+
+    monkeypatch.setenv("DEMO_PAYMENTS", "true")
+    _, _, user_id = AuthService.register_user("Transient Verify", "trans_verify@example.com", "Password@1234")
+    with client.session_transaction() as sess:
+        sess["user_id"] = user_id
+        sess["name"] = "Transient Verify"
+        sess["email"] = "trans_verify@example.com"
+        sess["user_role"] = "customer"
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT product_id, name, price FROM products WHERE stock >= 5 LIMIT 1")
+            prod = cur.fetchone()
+            pid = prod["product_id"] if isinstance(prod, dict) else prod[0]
+            pname = prod["name"] if isinstance(prod, dict) else prod[1]
+            price = float(prod["price"] if isinstance(prod, dict) else prod[2])
+
+    order_id = "order_ra2_trans_verify_001"
+    pay_id = "pay_ra2_trans_verify_001"
+    demo_sig = f"demo_auto_verified_{order_id}"
+    total = price if price >= 500.0 else price + 30.0
+    save_pending_order(
+        razorpay_order_id=order_id,
+        user_id=user_id,
+        full_name="Transient Verify",
+        phone_number="9876543210",
+        address="100 Transient Rd",
+        products=[{"product_id": pid, "name": pname, "price": price, "quantity": 1}],
+        total_amount=total,
+    )
+
+    with patch(
+        "services.order_persistence_service.OrderPersistenceService.persist_order",
+        side_effect=psycopg2.OperationalError("connection reset by peer"),
+    ):
+        res = client.post(
+            "/api/verify-payment",
+            json={"razorpay_order_id": order_id, "razorpay_payment_id": pay_id, "razorpay_signature": demo_sig},
+        )
+
+    assert 500 <= res.status_code < 600
+    data = res.get_json()
+    assert data["success"] is False
+    assert data["retryable"] is True
+    assert "retry" in data["message"].lower()
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT * FROM outbox_events WHERE event_type = 'REFUND_REQUIRED'")
+            rows = cur.fetchall()
+    assert rows == []
+
+
+def test_webhook_transient_operational_error_returns_500_no_refund(client, monkeypatch):
+    """RA-2: OperationalError in webhook order recovery returns 500 so Razorpay retries, with no refund row."""
+    import psycopg2
+    from core.config import Config
+
+    secret = "wh_secret_ra2_transient"
+    monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", secret)
+
+    _, _, user_id = AuthService.register_user("Transient WH", "trans_wh@example.com", "Password@1234")
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT product_id, name, price FROM products WHERE stock >= 5 LIMIT 1")
+            prod = cur.fetchone()
+            pid = prod["product_id"] if isinstance(prod, dict) else prod[0]
+            pname = prod["name"] if isinstance(prod, dict) else prod[1]
+            price = float(prod["price"] if isinstance(prod, dict) else prod[2])
+
+    order_id = "order_ra2_trans_wh_002"
+    pay_id = "pay_ra2_trans_wh_002"
+    total = price if price >= 500.0 else price + 30.0
+    save_pending_order(
+        razorpay_order_id=order_id,
+        user_id=user_id,
+        full_name="Transient WH",
+        phone_number="9876543210",
+        address="200 Transient Ave",
+        products=[{"product_id": pid, "name": pname, "price": price, "quantity": 1}],
+        total_amount=total,
+    )
+
+    event = {
+        "event": "payment.captured",
+        "payload": {"payment": {"entity": {"id": pay_id, "order_id": order_id, "amount": int(round(total * 100))}}},
+    }
+    with patch(
+        "services.order_service.OrderService.create_order",
+        side_effect=psycopg2.OperationalError("pool exhausted"),
+    ):
+        res = _signed_webhook_post(client, secret, event)
+
+    assert res.status_code == 500
+    assert res.get_json()["retryable"] is True
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT * FROM outbox_events WHERE event_type = 'REFUND_REQUIRED'")
+            rows = cur.fetchall()
+    assert rows == []
+
+
+def test_webhook_permanent_insufficient_stock_enqueues_single_refund(client, monkeypatch):
+    """RA-2: permanent insufficient-stock failure in webhook recovery enqueues one REFUND_REQUIRED row and returns 200."""
+    from core.config import Config
+
+    secret = "wh_secret_ra2_perm_stock"
+    monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", secret)
+
+    _, _, user_id = AuthService.register_user("Perm Stock WH", "perm_stock_wh@example.com", "Password@1234")
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT product_id, name, price FROM products LIMIT 1")
+            prod = cur.fetchone()
+            pid = prod["product_id"] if isinstance(prod, dict) else prod[0]
+            pname = prod["name"] if isinstance(prod, dict) else prod[1]
+            price = float(prod["price"] if isinstance(prod, dict) else prod[2])
+            cur.execute("UPDATE products SET stock = 0 WHERE product_id = %s", (pid,))
+
+    order_id = "order_ra2_perm_wh_003"
+    pay_id = "pay_ra2_perm_wh_003"
+    total = price if price >= 500.0 else price + 30.0
+    save_pending_order(
+        razorpay_order_id=order_id,
+        user_id=user_id,
+        full_name="Perm Stock WH",
+        phone_number="9876543210",
+        address="300 Stock Out St",
+        products=[{"product_id": pid, "name": pname, "price": price, "quantity": 1}],
+        total_amount=total,
+    )
+
+    event = {
+        "event": "payment.captured",
+        "payload": {"payment": {"entity": {"id": pay_id, "order_id": order_id, "amount": int(round(total * 100))}}},
+    }
+    res = _signed_webhook_post(client, secret, event)
+    assert res.status_code == 200
+    assert res.get_json()["refund_required"] is True
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "SELECT * FROM outbox_events WHERE event_type = 'REFUND_REQUIRED' AND aggregate_id = %s", (pay_id,)
+            )
+            rows = cur.fetchall()
+    assert len(rows) == 1
