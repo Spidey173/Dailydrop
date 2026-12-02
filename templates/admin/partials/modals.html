@@ -153,6 +153,7 @@
                 <button class="modal-close" data-action="close-add-modal">&times;</button>
             </div>
             <form id="addProductForm" data-submit-action="handle-add-product">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="form-grid">
                     <div class="form-group full">
                         <label>Product Name</label>
@@ -217,6 +218,7 @@
                 <button class="modal-close" data-action="close-edit-modal">&times;</button>
             </div>
             <form id="editProductForm" data-submit-action="handle-edit-product">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" id="edit-product-id" name="product_id">
                 <div class="form-grid">
                     <div class="form-group full">

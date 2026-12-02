@@ -152,7 +152,7 @@
             container.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color: var(--accent-sunset);"></i>`;
 
             try {
-                const res = await fetch(`/api/v1/admin/products/${productId}/price`, {
+                const res = await csrfFetch(`/api/v1/admin/products/${productId}/price`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ price: newPrice })
@@ -196,7 +196,7 @@
 
             clearTimeout(stockSaveTimers[productId]);
             stockSaveTimers[productId] = setTimeout(() => {
-                fetch(`/api/v1/admin/products/${productId}/stock`, {
+                csrfFetch(`/api/v1/admin/products/${productId}/stock`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ stock: val })
@@ -220,7 +220,7 @@
             if (btnElement) btnElement.style.opacity = '0.5';
 
             try {
-                const res = await fetch(`/api/v1/admin/products/${productId}/delete`, {
+                const res = await csrfFetch(`/api/v1/admin/products/${productId}/delete`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' }
                 });
@@ -266,7 +266,7 @@
             }
 
             try {
-                const res = await fetch('/api/v1/admin/products/add', {
+                const res = await csrfFetch('/api/v1/admin/products/add', {
                     method: 'POST',
                     body: formData
                 });
@@ -333,7 +333,7 @@
             }
 
             try {
-                const res = await fetch(`/api/v1/admin/products/${productId}/edit`, {
+                const res = await csrfFetch(`/api/v1/admin/products/${productId}/edit`, {
                     method: 'POST',
                     body: formData
                 });

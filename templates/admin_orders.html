@@ -953,9 +953,13 @@
                     row.setAttribute('data-status', newStatus);
                 }
 
+                const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || window.CSRF_TOKEN || '';
                 const res = await fetch(`/api/v1/admin/orders/${orderId}/status`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrfToken
+                    },
                     body: JSON.stringify({ status: newStatus })
                 });
                 const data = await res.json();

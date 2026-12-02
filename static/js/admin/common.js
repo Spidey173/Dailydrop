@@ -2,6 +2,37 @@
  * Admin Dashboard Common Utilities, Exports, Telemetry Pulse & Toast Engine
  */
 
+function getAdminCsrfToken() {
+    return (
+        document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ||
+        window.CSRF_TOKEN ||
+        ''
+    );
+}
+
+function csrfFetch(url, options = {}) {
+    const opts = Object.assign({}, options);
+    const token = getAdminCsrfToken();
+    const method = (opts.method || 'GET').toUpperCase();
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+        if (opts.headers instanceof Headers) {
+            if (!opts.headers.has('X-CSRFToken')) {
+                opts.headers.set('X-CSRFToken', token);
+            }
+        } else if (Array.isArray(opts.headers)) {
+            const hasHeader = opts.headers.some(([k]) => String(k).toLowerCase() === 'x-csrftoken');
+            if (!hasHeader) {
+                opts.headers = [...opts.headers, ['X-CSRFToken', token]];
+            }
+        } else {
+            opts.headers = Object.assign({ 'X-CSRFToken': token }, opts.headers || {});
+        }
+    }
+    return fetch(url, opts);
+}
+
+window.csrfFetch = csrfFetch;
+
 function getAdminStats() {
     try {
         const el = document.getElementById('admin-stats-data');
@@ -132,12 +163,10 @@ function getAdminStats() {
             }
 
             try {
-                const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
-                const res = await fetch('/api/v1/admin/traffic/pulse', {
+                const res = await csrfFetch('/api/v1/admin/traffic/pulse', {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRFToken': csrfToken || ''
+                        'Content-Type': 'application/json'
                     },
                     body: JSON.stringify({ count: 1 })
                 });

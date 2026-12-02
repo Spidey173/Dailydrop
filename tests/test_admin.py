@@ -100,3 +100,96 @@ def test_admin_product_management(admin_client):
     del_res = admin_client.delete(f"/api/v1/admin/products/{prod_id}/delete")
     assert del_res.status_code == 200
     assert del_res.get_json()["success"] is True
+
+
+def test_admin_post_routes_enforce_csrf_and_accept_valid_token():
+    """
+    F3 verification: with WTF_CSRF_ENABLED=True, every admin POST route returns 400
+    without X-CSRFToken and 2xx with a valid CSRF token from the admin dashboard.
+    """
+    import re
+    from services.contact_service import ContactService
+    from services.order_service import OrderService
+
+    app = create_app("testing")
+    app.config["WTF_CSRF_ENABLED"] = True
+
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["user_id"] = 1
+            sess["name"] = "Admin User"
+            sess["email"] = "admin_dailydrop@gmail.com"
+            sess["user_role"] = "admin"
+
+        dash = client.get("/admin/dashboard")
+        assert dash.status_code == 200
+        html = dash.get_data(as_text=True)
+        match = re.search(r'<meta\s+name="csrf-token"\s+content="([^"]+)"', html)
+        assert match is not None, "Expected csrf-token meta tag on /admin/dashboard"
+        csrf_token = match.group(1)
+        headers = {"X-CSRFToken": csrf_token}
+
+        # Confirm addProductForm and editProductForm render hidden csrf_token inputs
+        assert 'id="addProductForm"' in html
+        assert 'id="editProductForm"' in html
+        assert html.count('name="csrf_token"') >= 2
+
+        # 1. /api/v1/admin/products/add
+        add_payload = {"name": "CSRF Test Item", "price": "45.00", "category": "Grocery", "stock": "15"}
+        assert client.post("/api/v1/admin/products/add", data=add_payload).status_code == 400
+        add_ok = client.post("/api/v1/admin/products/add", data=add_payload, headers=headers)
+        assert add_ok.status_code == 201
+        pid = add_ok.get_json()["product_id"]
+
+        # 2. /api/v1/admin/products/<id>/price
+        assert client.post(f"/api/v1/admin/products/{pid}/price", json={"price": 55.0}).status_code == 400
+        assert (
+            client.post(f"/api/v1/admin/products/{pid}/price", json={"price": 55.0}, headers=headers).status_code == 200
+        )
+
+        # 3. /api/v1/admin/products/<id>/stock
+        assert client.post(f"/api/v1/admin/products/{pid}/stock", json={"stock": 25}).status_code == 400
+        assert (
+            client.post(f"/api/v1/admin/products/{pid}/stock", json={"stock": 25}, headers=headers).status_code == 200
+        )
+
+        # 4. /api/v1/admin/products/<id>/edit
+        edit_payload = {"name": "CSRF Test Item Edited", "price": "60.00", "category": "Grocery", "stock": "20"}
+        assert client.post(f"/api/v1/admin/products/{pid}/edit", data=edit_payload).status_code == 400
+        assert client.post(f"/api/v1/admin/products/{pid}/edit", data=edit_payload, headers=headers).status_code == 200
+
+        # 5. /api/v1/admin/orders/<id>/status
+        ok_ord, _, order_id = OrderService.create_order(
+            user_id=2,
+            full_name="CSRF Order User",
+            phone_number="9876543210",
+            address="123 CSRF St",
+            products=[{"product_id": pid, "name": "CSRF Test Item Edited", "price": 60.0, "quantity": 1}],
+            total_amount=90.0,
+            payment_method="COD",
+        )
+        assert ok_ord and order_id is not None
+        assert client.post(f"/api/v1/admin/orders/{order_id}/status", json={"status": "Packed"}).status_code == 400
+        assert (
+            client.post(
+                f"/api/v1/admin/orders/{order_id}/status", json={"status": "Packed"}, headers=headers
+            ).status_code
+            == 200
+        )
+
+        # 6. /api/v1/admin/messages/<id>/delete
+        ContactService.submit_contact_form("CSRF Sender", "csrf@example.com", "9876543210", "Help", "CSRF test msg")
+        msgs = ContactService.get_all_messages()
+        msg_id = msgs[0]["id"]
+        assert client.post(f"/api/v1/admin/messages/{msg_id}/delete", json={}).status_code == 400
+        assert client.post(f"/api/v1/admin/messages/{msg_id}/delete", json={}, headers=headers).status_code == 200
+
+        # 7. /api/v1/admin/traffic/pulse & /api/v1/admin/traffic/catchup
+        assert client.post("/api/v1/admin/traffic/pulse", json={"count": 1}).status_code == 400
+        assert client.post("/api/v1/admin/traffic/pulse", json={"count": 1}, headers=headers).status_code == 200
+        assert client.post("/api/v1/admin/traffic/catchup", json={}).status_code == 400
+        assert client.post("/api/v1/admin/traffic/catchup", json={}, headers=headers).status_code == 200
+
+        # 8. /api/v1/admin/products/<id>/delete
+        assert client.post(f"/api/v1/admin/products/{pid}/delete", json={}).status_code == 400
+        assert client.post(f"/api/v1/admin/products/{pid}/delete", json={}, headers=headers).status_code == 200

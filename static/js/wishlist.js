@@ -98,7 +98,7 @@ async function toggleWishlist(productId, evtOrEl, productName) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-CSRFToken': typeof getCsrfToken === 'function' ? getCsrfToken() : (window.CSRF_TOKEN || '')
+        'X-CSRFToken': typeof getCsrfToken === 'function' ? getCsrfToken() : (document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || window.CSRF_TOKEN || '')
       },
       body: JSON.stringify({ product_id: pid })
     });
@@ -151,7 +151,7 @@ async function removeFromWishlistPage(productId, buttonEl) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-CSRFToken': typeof getCsrfToken === 'function' ? getCsrfToken() : (window.CSRF_TOKEN || '')
+        'X-CSRFToken': typeof getCsrfToken === 'function' ? getCsrfToken() : (document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || window.CSRF_TOKEN || '')
       },
       body: JSON.stringify({ product_id: pid })
     });

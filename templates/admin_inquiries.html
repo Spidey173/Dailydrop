@@ -792,9 +792,13 @@
             if (!confirm(`Are you sure you want to dismiss/delete Inquiry #${msgId}?`)) return;
 
             try {
+                const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || window.CSRF_TOKEN || '';
                 const res = await fetch(`/api/v1/admin/messages/${msgId}/delete`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' }
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrfToken
+                    }
                 });
                 const data = await res.json();
                 if (data.success) {
