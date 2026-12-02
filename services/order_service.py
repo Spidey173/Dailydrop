@@ -17,7 +17,7 @@ from core.cache_codec import (
 from core.database import get_db_connection, DatabaseError, is_transient_db_error
 from core.utils import validate_order_data, sanitize_string
 from repositories.analytics_repository import clear_analytics_cache, get_unified_analytics, get_customer_audiences
-from repositories.order_repository import get_all_orders_with_user_info
+from repositories.order_repository import get_all_orders_with_user_info, get_orders_paginated
 from services.currency_service import CurrencyService
 
 logger = logging.getLogger(__name__)
@@ -597,6 +597,15 @@ class OrderService:
         except DatabaseError as e:
             logger.error(f"Error fetching all orders: {e}")
             return []
+
+    @staticmethod
+    def get_orders_paginated(limit: int = 50, offset: int = 0) -> Tuple[List[Dict[str, Any]], int]:
+        """Retrieve paginated orders with user info and total count for admin orders view."""
+        try:
+            return get_orders_paginated(limit=limit, offset=offset)
+        except DatabaseError as e:
+            logger.error(f"Error fetching paginated orders: {e}")
+            return [], 0
 
     VALID_ORDER_STATUSES = ["Paid", "Processing", "Packed", "Shipped", "Out for Delivery", "Delivered", "Cancelled"]
 

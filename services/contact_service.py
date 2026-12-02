@@ -83,6 +83,34 @@ class ContactService:
             return _CONTACT_CACHE or []
 
     @staticmethod
+    def get_messages_paginated(limit: int = 50, offset: int = 0) -> Tuple[list, int]:
+        """Retrieve a paginated slice of contact inquiry messages and total count."""
+        from psycopg2.extras import RealDictCursor
+        import psycopg2
+
+        try:
+            with get_db_connection() as conn:
+                with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+                    cursor.execute("SELECT COUNT(*) AS total FROM contact_messages")
+                    count_row = cursor.fetchone()
+                    total = int(count_row["total"]) if count_row else 0
+
+                    cursor.execute(
+                        """
+                        SELECT id, user_id, name, email, phone, subject, message, timestamp
+                        FROM contact_messages
+                        ORDER BY timestamp DESC, id DESC
+                        LIMIT %s OFFSET %s
+                        """,
+                        (limit, offset),
+                    )
+                    rows = [dict(row) for row in cursor.fetchall()]
+                    return rows, total
+        except (psycopg2.Error, DatabaseError) as e:
+            logger.error(f"Error retrieving paginated contact messages: {e}")
+            return [], 0
+
+    @staticmethod
     def delete_message(message_id: int) -> Tuple[bool, str]:
         """Delete or dismiss a customer contact message by ID."""
         global _CONTACT_CACHE

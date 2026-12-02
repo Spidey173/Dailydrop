@@ -35,6 +35,34 @@ def get_all_orders_with_user_info() -> List[Dict[str, Any]]:
         raise
 
 
+def get_orders_paginated(limit: int = 50, offset: int = 0):
+    """Retrieve a paginated slice of orders joined with user email, plus total count."""
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+                cursor.execute("SELECT COUNT(*) AS total FROM orders")
+                count_row = cursor.fetchone()
+                total = int(count_row["total"]) if count_row else 0
+
+                cursor.execute(
+                    """
+                    SELECT o.*, COALESCE(u.email, 'customer@dailydrop.com') as user_email
+                    FROM orders o
+                    LEFT JOIN users u ON o.user_id = u.id
+                    ORDER BY o.order_date DESC, o.order_id DESC
+                    LIMIT %s OFFSET %s
+                    """,
+                    (limit, offset),
+                )
+                return [dict(row) for row in cursor.fetchall()], total
+    except (psycopg2.Error, DatabaseError) as e:
+        logger.error(f"Error retrieving paginated orders for admin: {e}")
+        raise DatabaseError(f"Failed to retrieve paginated orders: {e}") from e
+    except Exception:
+        logger.exception("Unexpected error retrieving paginated orders for admin")
+        raise
+
+
 def update_order_status(order_id: int, status: str) -> bool:
     """Update order delivery status."""
     try:

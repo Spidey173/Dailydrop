@@ -139,14 +139,92 @@ def api_customer_segments():
     )
 
 
+DEFAULT_PAGE_LIMIT = 50
+MAX_PAGE_LIMIT = 200
+
+
+def _parse_pagination_params(default_limit: int = DEFAULT_PAGE_LIMIT, max_limit: int = MAX_PAGE_LIMIT):
+    """Parse and validate limit/offset query parameters. Returns ((limit, offset), error_msg)."""
+    raw_limit = request.args.get("limit")
+    raw_offset = request.args.get("offset")
+
+    if raw_limit is None or raw_limit == "":
+        limit = default_limit
+    else:
+        try:
+            limit = int(raw_limit)
+        except (ValueError, TypeError):
+            return None, "Invalid 'limit' parameter: must be an integer."
+        if limit < 1 or limit > max_limit:
+            return None, f"Invalid 'limit' parameter: must be between 1 and {max_limit}."
+
+    if raw_offset is None or raw_offset == "":
+        offset = 0
+    else:
+        try:
+            offset = int(raw_offset)
+        except (ValueError, TypeError):
+            return None, "Invalid 'offset' parameter: must be a non-negative integer."
+        if offset < 0:
+            return None, "Invalid 'offset' parameter: must be >= 0."
+
+    return (limit, offset), None
+
+
+def _build_pagination_meta(total: int, limit: int, offset: int) -> dict:
+    has_prev = offset > 0
+    has_next = (offset + limit) < total
+    return {
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "has_prev": has_prev,
+        "has_next": has_next,
+        "prev_offset": max(0, offset - limit) if has_prev else None,
+        "next_offset": (offset + limit) if has_next else None,
+    }
+
+
+def _wants_json_response() -> bool:
+    if request.args.get("format", "").strip().lower() == "json":
+        return True
+    best = request.accept_mimetypes.best_match(["application/json", "text/html"])
+    return best == "application/json" and request.accept_mimetypes[best] > request.accept_mimetypes["text/html"]
+
+
 @admin_bp.route("/admin/orders", endpoint="admin_orders_page")
 @admin_bp.route("/admin_orders", endpoint="admin_orders")
 @admin_required
 def admin_orders():
-    """Render dedicated Customer Orders Management page for Admin."""
+    """Render dedicated Customer Orders Management page (or paginated JSON) for Admin."""
+    params, err = _parse_pagination_params()
+    if err:
+        return jsonify({"success": False, "error": err}), 400
+    limit, offset = params
+
+    all_orders, total = OrderService.get_orders_paginated(limit=limit, offset=offset)
+    pagination = _build_pagination_meta(total=total, limit=limit, offset=offset)
+
+    if _wants_json_response():
+        return (
+            jsonify(
+                {
+                    "success": True,
+                    "orders": all_orders,
+                    "pagination": pagination,
+                    **pagination,
+                }
+            ),
+            200,
+        )
+
     analytics = OrderService.get_analytics(days=30)
-    all_orders = OrderService.get_all_orders()
-    return render_template("admin_orders.html", stats=analytics.get("stats", {}), all_orders=all_orders)
+    return render_template(
+        "admin_orders.html",
+        stats=analytics.get("stats", {}),
+        all_orders=all_orders,
+        pagination=pagination,
+    )
 
 
 @admin_bp.route("/admin/inquiries", endpoint="admin_inquiries_page")
@@ -154,9 +232,33 @@ def admin_orders():
 @admin_bp.route("/inquiries", endpoint="inquiries")
 @admin_required
 def admin_inquiries():
-    """Render dedicated Customer Contact Inquiries page for Admin."""
-    contact_messages = ContactService.get_all_messages()
-    return render_template("admin_inquiries.html", contact_messages=contact_messages)
+    """Render dedicated Customer Contact Inquiries page (or paginated JSON) for Admin."""
+    params, err = _parse_pagination_params()
+    if err:
+        return jsonify({"success": False, "error": err}), 400
+    limit, offset = params
+
+    contact_messages, total = ContactService.get_messages_paginated(limit=limit, offset=offset)
+    pagination = _build_pagination_meta(total=total, limit=limit, offset=offset)
+
+    if _wants_json_response():
+        return (
+            jsonify(
+                {
+                    "success": True,
+                    "inquiries": contact_messages,
+                    "pagination": pagination,
+                    **pagination,
+                }
+            ),
+            200,
+        )
+
+    return render_template(
+        "admin_inquiries.html",
+        contact_messages=contact_messages,
+        pagination=pagination,
+    )
 
 
 @admin_bp.route(
