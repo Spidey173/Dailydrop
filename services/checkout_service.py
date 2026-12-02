@@ -605,8 +605,18 @@ class CheckoutService:
             rzp_payment_id = payment_entity.get("id")
             rzp_order_id = payment_entity.get("order_id") or order_entity.get("id")
 
-            if not rzp_order_id and not rzp_payment_id:
-                return {"status": "ignored", "message": "No payment or order ID present in webhook event"}, 200
+            if not rzp_payment_id:
+                if event_type == "order.paid":
+                    logger.info(
+                        "Webhook order.paid received without payment.entity.id (order=%s); awaiting payment.captured",
+                        rzp_order_id,
+                    )
+                    return {"status": "awaiting_payment_captured", "order_id": rzp_order_id}, 200
+                logger.error(
+                    "Webhook payment.captured event missing payment.entity.id (order=%s)",
+                    rzp_order_id,
+                )
+                return {"status": "failure", "error": "Missing payment ID in payment.captured webhook"}, 400
 
             raw_paise = payment_entity.get("amount")
             if raw_paise is None:
@@ -616,7 +626,7 @@ class CheckoutService:
             except (ValueError, TypeError):
                 gateway_amount = 0.0
 
-            refund_payment_id = str(rzp_payment_id or rzp_order_id)
+            refund_payment_id = str(rzp_payment_id)
 
             # 1. Idempotency Check: check if order already recorded
             try:
