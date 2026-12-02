@@ -198,16 +198,12 @@ def save_pending_order(
 
 
 def get_pending_order(razorpay_order_id: str) -> Optional[Dict[str, Any]]:
-    """Retrieve pending order by Razorpay order ID."""
-    try:
-        with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                cursor.execute("SELECT * FROM pending_orders WHERE razorpay_order_id = %s", (razorpay_order_id,))
-                row = cursor.fetchone()
-                return dict(row) if row else None
-    except Exception as e:
-        logger.error(f"Error getting pending order {razorpay_order_id}: {e}")
-        return None
+    """Retrieve pending order by Razorpay order ID, propagating database errors."""
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute("SELECT * FROM pending_orders WHERE razorpay_order_id = %s", (razorpay_order_id,))
+            row = cursor.fetchone()
+            return dict(row) if row else None
 
 
 def delete_pending_order(razorpay_order_id: str) -> bool:

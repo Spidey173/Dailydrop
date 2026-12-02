@@ -246,7 +246,7 @@ def get_product_by_name(name: str) -> Optional[Dict[str, Any]]:
                 return None
     except Exception as e:
         logger.error(f"Error retrieving product by name '{name}': {e}")
-        return None
+        raise DatabaseError(f"Failed to retrieve product by name '{name}': {e}") from e
 
 
 def update_product_price(product_id: int, price: float) -> bool:

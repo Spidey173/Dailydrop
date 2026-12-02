@@ -4,7 +4,7 @@ Product service managing catalog retrieval, inventory updates, and product admin
 
 from typing import Optional, List, Dict, Any, Tuple
 import logging
-from core.database import DatabaseError
+from core.database import DatabaseError, is_transient_db_error
 from repositories.product_repository import (
     get_all_products,
     get_product_by_id,
@@ -41,6 +41,8 @@ class ProductService:
         try:
             return get_product_by_id(product_id)
         except DatabaseError as e:
+            if is_transient_db_error(e):
+                raise
             logger.error(f"Error fetching product ID {product_id}: {e}")
             return None
 
@@ -50,6 +52,8 @@ class ProductService:
         try:
             return get_product_by_name(name)
         except DatabaseError as e:
+            if is_transient_db_error(e):
+                raise
             logger.error(f"Error fetching product by name '{name}': {e}")
             return None
 

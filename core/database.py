@@ -7,7 +7,8 @@ Domain queries are modularized in the repositories/ package.
 import logging
 from typing import Optional
 from contextlib import contextmanager
-from psycopg2 import pool
+import psycopg2
+from psycopg2 import errors as pg_errors, pool
 from core.config import Config
 
 logger = logging.getLogger(__name__)
@@ -17,6 +18,27 @@ class DatabaseError(Exception):
     """Custom exception for database operations."""
 
     pass
+
+
+_TRANSIENT_DB_EXCEPTIONS = (
+    psycopg2.OperationalError,
+    psycopg2.InterfaceError,
+    pool.PoolError,
+    pg_errors.DeadlockDetected,
+    pg_errors.SerializationFailure,
+)
+
+
+def is_transient_db_error(exc: BaseException) -> bool:
+    """Return True if exc or its cause/context chain is a transient DB/pool failure."""
+    cur: Optional[BaseException] = exc
+    for _ in range(6):
+        if cur is None:
+            break
+        if isinstance(cur, _TRANSIENT_DB_EXCEPTIONS):
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
 
 
 # Global connection pool for connection reuse with PostgreSQL

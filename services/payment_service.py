@@ -11,6 +11,7 @@ import logging
 from typing import Optional, Dict, Any, Tuple, List
 import requests
 from core.config import Config
+from core.database import DatabaseError, is_transient_db_error
 from services.currency_service import CurrencyService
 
 logger = logging.getLogger(__name__)
@@ -72,7 +73,9 @@ class PaymentService:
                 if not prod and name:
                     try:
                         prod = ProductService.get_product_by_name(name)
-                    except Exception:
+                    except Exception as prod_err:
+                        if is_transient_db_error(prod_err) or isinstance(prod_err, DatabaseError):
+                            raise
                         prod = None
 
                 if prod and "price" in prod:

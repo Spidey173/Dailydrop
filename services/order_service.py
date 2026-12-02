@@ -8,16 +8,13 @@ import json
 import logging
 from typing import Optional, List, Dict, Any, Tuple
 
-import psycopg2
-from psycopg2 import errors as pg_errors, pool as pg_pool
-
 from core.cache_codec import (
     analytics_cache_key as _analytics_cache_key,
     get_cached_analytics,
     invalidate_analytics_cache,
     set_cached_analytics,
 )
-from core.database import get_db_connection, DatabaseError
+from core.database import get_db_connection, DatabaseError, is_transient_db_error
 from core.utils import validate_order_data, sanitize_string
 from repositories.analytics_repository import clear_analytics_cache, get_unified_analytics, get_customer_audiences
 from repositories.order_repository import get_all_orders_with_user_info
@@ -41,23 +38,15 @@ class OrderCreateResult(tuple):
         return inst
 
 
-_TRANSIENT_DB_EXCEPTIONS = (
-    psycopg2.OperationalError,
-    psycopg2.InterfaceError,
-    pg_pool.PoolError,
-    pg_errors.DeadlockDetected,
-    pg_errors.SerializationFailure,
-    RetryableOrderError,
-)
-
-
 def is_transient_order_error(exc: BaseException) -> bool:
     """Return True if exc or its cause/context chain is a transient DB/pool failure."""
+    if is_transient_db_error(exc):
+        return True
     cur: Optional[BaseException] = exc
     for _ in range(6):
         if cur is None:
             break
-        if isinstance(cur, _TRANSIENT_DB_EXCEPTIONS):
+        if isinstance(cur, RetryableOrderError):
             return True
         cur = cur.__cause__ or cur.__context__
     return False

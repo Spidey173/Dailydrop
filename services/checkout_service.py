@@ -9,7 +9,7 @@ import time
 from typing import Any, Dict, Optional, Tuple
 
 from core.config import Config
-from core.database import get_db_connection
+from core.database import DatabaseError, get_db_connection
 from repositories.order_repository import (
     confirm_existing_webhook_order,
     delete_pending_order,
@@ -275,6 +275,46 @@ class CheckoutService:
         return True, snapshot_total
 
     @staticmethod
+    def _is_transient_failure(exc: BaseException) -> bool:
+        """Return True if exc is a transient DB/pool/order failure rather than a permanent business rejection."""
+        return isinstance(exc, DatabaseError) or is_transient_order_error(exc)
+
+    @staticmethod
+    def _retryable_verify_response(
+        payment_id: Optional[str],
+        razorpay_order_id: Optional[str],
+        idempotency_key: Optional[str] = None,
+    ) -> Tuple[Dict[str, Any], int]:
+        """Release any acquired idempotency key and return HTTP 503 retryable payload without refunding."""
+        if idempotency_key:
+            IdempotencyService.release(idempotency_key)
+        return (
+            {
+                "success": False,
+                "status": "retry",
+                "retryable": True,
+                "payment_id": payment_id,
+                "razorpay_order_id": razorpay_order_id,
+                "error": "Temporary service unavailability",
+                "message": "Temporary database issue confirming your order. Please retry payment verification.",
+            },
+            503,
+        )
+
+    @staticmethod
+    def _retryable_webhook_response(payment_id: str) -> Tuple[Dict[str, Any], int]:
+        """Return HTTP 500 retryable payload so Razorpay retries the webhook without refunding."""
+        return (
+            {
+                "status": "retryable_error",
+                "retryable": True,
+                "payment_id": payment_id,
+                "error": "Temporary error creating order; retry webhook",
+            },
+            500,
+        )
+
+    @staticmethod
     def verify_payment(
         data: Dict[str, Any],
         user_id: Optional[int],
@@ -294,7 +334,16 @@ class CheckoutService:
             idempotency_key = f"rzp_pay_{razorpay_payment_id}"
 
         if idempotency_key:
-            can_proceed, cached_resp, status_code = IdempotencyService.acquire(idempotency_key, user_id=user_id)
+            try:
+                can_proceed, cached_resp, status_code = IdempotencyService.acquire(idempotency_key, user_id=user_id)
+            except Exception as idem_err:
+                if CheckoutService._is_transient_failure(idem_err):
+                    logger.warning(f"Transient error acquiring idempotency lock during verify_payment: {idem_err}")
+                    return CheckoutService._retryable_verify_response(
+                        str(razorpay_payment_id) if razorpay_payment_id else None,
+                        str(razorpay_order_id) if razorpay_order_id else None,
+                    )
+                raise
             if not can_proceed:
                 return cached_resp or {}, (status_code or 200)
 
@@ -374,6 +423,11 @@ class CheckoutService:
                     IdempotencyService.complete(idempotency_key, res_payload, status_code=200)
                 return res_payload, 200
         except Exception as db_err:
+            if CheckoutService._is_transient_failure(db_err):
+                logger.warning(f"Transient error checking existing order for payment {razorpay_payment_id}: {db_err}")
+                return CheckoutService._retryable_verify_response(
+                    razorpay_payment_id, razorpay_order_id, idempotency_key=idempotency_key
+                )
             logger.warning(f"Error checking existing order: {db_err}")
 
         # 5. Load pending order owned by current user (payment signature is already verified)
@@ -381,6 +435,11 @@ class CheckoutService:
         try:
             pending = get_pending_order(razorpay_order_id)
         except Exception as pe:
+            if CheckoutService._is_transient_failure(pe):
+                logger.warning(f"Transient error loading pending order {razorpay_order_id}: {pe}")
+                return CheckoutService._retryable_verify_response(
+                    razorpay_payment_id, razorpay_order_id, idempotency_key=idempotency_key
+                )
             logger.warning(f"Could not load pending order {razorpay_order_id}: {pe}")
 
         if not pending:
@@ -480,9 +539,20 @@ class CheckoutService:
             final_total = snapshot_total
             use_snapshot_prices = True
         else:
-            valid, err_msg, _subtotal, _fee, catalog_total = PaymentService.calculate_authoritative_total(
-                products, require_catalog=True
-            )
+            try:
+                valid, err_msg, _subtotal, _fee, catalog_total = PaymentService.calculate_authoritative_total(
+                    products, require_catalog=True
+                )
+            except Exception as cat_err:
+                if CheckoutService._is_transient_failure(cat_err):
+                    logger.warning(
+                        f"Transient catalog error validating payment {razorpay_payment_id} "
+                        f"(order {razorpay_order_id}): {cat_err}"
+                    )
+                    return CheckoutService._retryable_verify_response(
+                        razorpay_payment_id, razorpay_order_id, idempotency_key=idempotency_key
+                    )
+                raise
             if not valid or abs(pending_total - catalog_total) > 0.01:
                 reason = (
                     err_msg
@@ -538,44 +608,24 @@ class CheckoutService:
             )
             success, message, order_id = order_result
         except Exception as order_exc:
-            if is_transient_order_error(order_exc):
+            if CheckoutService._is_transient_failure(order_exc):
                 logger.warning(
                     f"Transient error fulfilling verified payment {razorpay_payment_id} "
                     f"(order {razorpay_order_id}); asking client to retry: {order_exc}"
                 )
-                if idempotency_key:
-                    IdempotencyService.release(idempotency_key)
-                return (
-                    {
-                        "success": False,
-                        "status": "retry",
-                        "retryable": True,
-                        "payment_id": razorpay_payment_id,
-                        "razorpay_order_id": razorpay_order_id,
-                        "error": "Temporary service unavailability",
-                        "message": "Temporary database issue confirming your order. Please retry payment verification.",
-                    },
-                    503,
+                return CheckoutService._retryable_verify_response(
+                    razorpay_payment_id, razorpay_order_id, idempotency_key=idempotency_key
                 )
             raise
 
         if not success:
+            if getattr(order_result, "retryable", False):
+                return CheckoutService._retryable_verify_response(
+                    razorpay_payment_id, razorpay_order_id, idempotency_key=idempotency_key
+                )
+
             if idempotency_key:
                 IdempotencyService.release(idempotency_key)
-
-            if getattr(order_result, "retryable", False):
-                return (
-                    {
-                        "success": False,
-                        "status": "retry",
-                        "retryable": True,
-                        "payment_id": razorpay_payment_id,
-                        "razorpay_order_id": razorpay_order_id,
-                        "error": "Temporary service unavailability",
-                        "message": "Temporary database issue confirming your order. Please retry payment verification.",
-                    },
-                    503,
-                )
 
             return CheckoutService._record_refund_or_500(
                 payment_id=razorpay_payment_id,
@@ -683,6 +733,12 @@ class CheckoutService:
                         )
                     return {"status": "already_processed", "order_id": ord_id}, 200
             except Exception as q_err:
+                if CheckoutService._is_transient_failure(q_err):
+                    logger.warning(
+                        f"Webhook: Transient error querying existing orders for payment {refund_payment_id}; "
+                        f"returning 500 for gateway retry without refunding: {q_err}"
+                    )
+                    return CheckoutService._retryable_webhook_response(refund_payment_id)
                 logger.error(f"Webhook error querying existing orders: {q_err}")
 
             def _enqueue_webhook_refund(
@@ -741,7 +797,16 @@ class CheckoutService:
                 )
 
             # 3. Client Disconnect Recovery: order was not yet placed by client browser
-            pending = get_pending_order(rzp_order_id)
+            try:
+                pending = get_pending_order(rzp_order_id)
+            except Exception as p_err:
+                if CheckoutService._is_transient_failure(p_err):
+                    logger.warning(
+                        f"Webhook: Transient error loading pending order {rzp_order_id} for payment "
+                        f"{refund_payment_id}; returning 500 for gateway retry without refunding: {p_err}"
+                    )
+                    return CheckoutService._retryable_webhook_response(refund_payment_id)
+                raise
             if not pending:
                 return _enqueue_webhook_refund(
                     reason="No pending order found for captured webhook payment",
@@ -791,17 +856,12 @@ class CheckoutService:
                 )
                 rec_success, rec_msg, rec_order_id = rec_result
             except Exception as rec_exc:
-                if is_transient_order_error(rec_exc) or isinstance(rec_exc, RetryableOrderError):
+                if CheckoutService._is_transient_failure(rec_exc) or isinstance(rec_exc, RetryableOrderError):
                     logger.warning(
                         f"Webhook: Transient error recovering order for payment {refund_payment_id}; "
                         f"returning 500 for gateway retry without refunding: {rec_exc}"
                     )
-                    return {
-                        "status": "retryable_error",
-                        "retryable": True,
-                        "payment_id": refund_payment_id,
-                        "error": "Temporary error creating order; retry webhook",
-                    }, 500
+                    return CheckoutService._retryable_webhook_response(refund_payment_id)
                 raise
 
             if rec_success:
@@ -812,12 +872,7 @@ class CheckoutService:
                 return {"status": "order_recovered", "order_id": rec_order_id}, 200
 
             if getattr(rec_result, "retryable", False):
-                return {
-                    "status": "retryable_error",
-                    "retryable": True,
-                    "payment_id": refund_payment_id,
-                    "error": "Temporary error creating order; retry webhook",
-                }, 500
+                return CheckoutService._retryable_webhook_response(refund_payment_id)
 
             return _enqueue_webhook_refund(
                 reason=rec_msg or "Webhook order creation failed",
