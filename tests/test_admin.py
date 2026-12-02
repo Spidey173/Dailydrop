@@ -224,4 +224,3 @@ def test_admin_update_product_price_formats_inr_currency(admin_client):
     assert payload["new_price"] == 149.5
     assert payload["message"] == "Price updated to ₹149.50"
     assert "$" not in payload["message"]
-

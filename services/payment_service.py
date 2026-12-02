@@ -11,7 +11,6 @@ import logging
 from typing import Optional, Dict, Any, Tuple, List
 import requests
 from core.config import Config
-from core.database import DatabaseError, is_transient_db_error
 from services.currency_service import CurrencyService
 
 logger = logging.getLogger(__name__)

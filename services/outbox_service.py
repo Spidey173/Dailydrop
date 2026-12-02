@@ -461,11 +461,12 @@ class OutboxService:
                     if not enqueued:
                         raise RuntimeError(f"Failed to enqueue order confirmation for order {order_id}")
 
-                    p_ids = [
-                        p.get("product_id") or p.get("id")
-                        for p in products
-                        if isinstance(p, dict) and (p.get("product_id") or p.get("id"))
-                    ]
+                    p_ids: List[int] = []
+                    for p in products:
+                        if isinstance(p, dict):
+                            raw_pid = p.get("product_id") or p.get("id")
+                            if raw_pid is not None:
+                                p_ids.append(int(raw_pid))
                     if p_ids:
                         TaskService.enqueue_low_stock_check(p_ids)
 

@@ -60,8 +60,8 @@ def process_and_persist_image(file_storage) -> str:
 
     # 2. Re-open verified image, normalize orientation, downsample, and transcode to WebP
     try:
-        with Image.open(io.BytesIO(file_bytes)) as img:
-            img = ImageOps.exif_transpose(img)
+        with Image.open(io.BytesIO(file_bytes)) as opened_img:
+            img: Image.Image = ImageOps.exif_transpose(opened_img)
             img.thumbnail((600, 600), Image.Resampling.LANCZOS)
 
             buffer = io.BytesIO()
