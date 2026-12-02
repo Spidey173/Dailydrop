@@ -90,6 +90,23 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  relay:
+    build: .
+    container_name: dailydrop-relay
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      OUTBOX_POLL_INTERVAL_SECONDS: ${OUTBOX_POLL_INTERVAL_SECONDS:-2}
+      OUTBOX_MAX_RETRIES: ${OUTBOX_MAX_RETRIES:-5}
+    command: ["python", "outbox_relay.py"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
 volumes:
   postgres_data:
   redis_data:

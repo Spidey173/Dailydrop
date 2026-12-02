@@ -266,3 +266,87 @@ class PaymentService:
         else:
             logger.info("Successfully verified Razorpay webhook signature")
         return is_valid
+
+    @classmethod
+    def initiate_refund(
+        cls,
+        payment_id: str,
+        amount_rupees: Optional[float] = None,
+        reason: str = "",
+        idempotency_key: Optional[str] = None,
+    ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+        """
+        Initiate a refund via Razorpay for a captured payment.
+
+        In production, requires configured Razorpay credentials and calls the Razorpay
+        Refunds API. In development/testing without gateway credentials, logs and returns
+        a deterministic simulated refund record so outbox relay flows remain testable.
+        """
+        if not payment_id:
+            return False, "payment_id is required to initiate a refund", None
+
+        key_id, key_secret = cls.get_credentials()
+        env = os.getenv("FLASK_ENV", "development").strip().lower()
+
+        if not key_id or not key_secret:
+            if env == "production":
+                logger.error(
+                    "Razorpay credentials not configured; cannot initiate refund for payment %s",
+                    payment_id,
+                )
+                return False, "Razorpay API credentials not configured", None
+            logger.info(
+                "Simulated refund initiated (no Razorpay credentials in %s) for payment %s "
+                "(amount=%s, key=%s, reason=%s)",
+                env,
+                payment_id,
+                amount_rupees,
+                idempotency_key,
+                reason,
+            )
+            return (
+                True,
+                "Simulated refund initiated",
+                {
+                    "status": "simulated",
+                    "payment_id": payment_id,
+                    "amount_rupees": amount_rupees,
+                    "idempotency_key": idempotency_key,
+                },
+            )
+
+        payload: Dict[str, Any] = {"notes": {"reason": reason or "Automated outbox refund"}}
+        if idempotency_key:
+            payload["notes"]["idempotency_key"] = idempotency_key
+            payload["receipt"] = str(idempotency_key)[:40]
+        if amount_rupees is not None:
+            amount_paise = CurrencyService.to_paise(amount_rupees)
+            if amount_paise > 0:
+                payload["amount"] = amount_paise
+
+        try:
+            response = requests.post(
+                f"{cls.BASE_URL}/payments/{payment_id}/refund",
+                auth=(key_id, key_secret),
+                json=payload,
+                timeout=15,
+            )
+            if response.status_code in (200, 201):
+                data = response.json()
+                logger.info(
+                    "Razorpay refund initiated for payment %s (refund_id=%s, key=%s)",
+                    payment_id,
+                    data.get("id"),
+                    idempotency_key,
+                )
+                return True, "Refund initiated successfully", data
+            logger.error(
+                "Razorpay refund API error %s for payment %s: %s",
+                response.status_code,
+                payment_id,
+                response.text,
+            )
+            return False, f"Razorpay refund API error {response.status_code}", None
+        except requests.RequestException as exc:
+            logger.error("Network error initiating refund for payment %s: %s", payment_id, exc)
+            return False, f"Payment gateway connection error: {exc}", None
