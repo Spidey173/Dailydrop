@@ -85,6 +85,35 @@ def test_verification_endpoints(client):
         assert b"Admin" in res_admin.data
 
 
+def test_healthz_reports_live_outbox_counts(client):
+    """Verify /healthz reports live pending and dead_letter outbox_events counts."""
+    from services.outbox_service import OutboxService
+
+    res_empty = client.get("/healthz")
+    assert res_empty.status_code == 200
+    worker_empty = res_empty.get_json()["components"]["worker"]
+    assert worker_empty["queue"] == "dailydrop_tasks"
+    assert worker_empty["relay"] == "transactional_outbox"
+    assert worker_empty["status"] == "healthy"
+    assert worker_empty["pending"] == 0
+    assert worker_empty["dead_letter"] == 0
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            ev1 = OutboxService.record_event(cur, "ORDER_CREATED", "order", "901", {"order_id": 901})
+            ev2 = OutboxService.record_event(cur, "ORDER_CREATED", "order", "902", {"order_id": 902})
+            assert ev1 and ev2
+    OutboxService.mark_dead_letter(ev2, "Simulated permanent failure")
+
+    res_populated = client.get("/healthz")
+    assert res_populated.status_code == 200
+    worker_pop = res_populated.get_json()["components"]["worker"]
+    assert worker_pop["pending"] == 1
+    assert worker_pop["dead_letter"] == 1
+    assert worker_pop["status"] == "degraded"
+    assert worker_pop["outbox"] == {"pending": 1, "in_progress": 0, "dead_letter": 1}
+
+
 def test_root_route_authenticated_vs_guest(client):
     """
     Ensure root / displays intro to guests, but renders the storefront for logged-in customers

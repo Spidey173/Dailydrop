@@ -197,8 +197,47 @@ def health_check():
             "folder": current_app.config.get("UPLOAD_FOLDER", "static/uploads"),
         }
 
-    # 4. Background Worker Queue
-    health_status["components"]["worker"] = {"queue": "dailydrop_tasks", "relay": "transactional_outbox"}
+    # 4. Background Worker Queue & Live Transactional Outbox Health
+    worker_info: dict = {
+        "queue": "dailydrop_tasks",
+        "relay": "transactional_outbox",
+        "status": "unavailable",
+        "pending": None,
+        "dead_letter": None,
+    }
+    if health_status["components"]["database"]["status"] == "connected":
+        import psycopg2
+        from core.database import DatabaseError
+
+        try:
+            counts = {"PENDING": 0, "IN_PROGRESS": 0, "DEAD_LETTER": 0}
+            with get_db_connection() as conn:
+                with conn.cursor() as cursor:
+                    cursor.execute("SELECT status, COUNT(*) FROM outbox_events GROUP BY status")
+                    for row in cursor.fetchall():
+                        st = row["status"] if isinstance(row, dict) else row[0]
+                        cnt = row["count"] if isinstance(row, dict) else row[1]
+                        if st in counts:
+                            counts[st] = int(cnt)
+            pending_count = counts["PENDING"]
+            in_progress_count = counts["IN_PROGRESS"]
+            dead_letter_count = counts["DEAD_LETTER"]
+            worker_info.update(
+                {
+                    "status": "degraded" if dead_letter_count > 0 else "healthy",
+                    "pending": pending_count,
+                    "dead_letter": dead_letter_count,
+                    "outbox": {
+                        "pending": pending_count,
+                        "in_progress": in_progress_count,
+                        "dead_letter": dead_letter_count,
+                    },
+                }
+            )
+        except (psycopg2.Error, DatabaseError) as exc:
+            logger.warning(f"Failed to query outbox health metrics: {exc}")
+
+    health_status["components"]["worker"] = worker_info
 
     status_code = 200 if health_status["status"] == "healthy" else 503
     return jsonify(health_status), status_code

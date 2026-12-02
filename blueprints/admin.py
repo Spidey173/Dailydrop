@@ -29,8 +29,9 @@ admin_bp = Blueprint("admin", __name__)
 @admin_bp.route("/admin/dashboard", endpoint="admin_dashboard")
 @admin_required
 def admin_dashboard():
-    """Render the Admin Portal dashboard with sub-millisecond in-memory cache responses."""
+    """Render the Admin Portal dashboard with Redis-cached analytics and latest customer inquiries."""
     analytics = OrderService.get_analytics(days=30)
+    # Full catalog fetch is fine for 241 seeded SKUs; paginate like admin_orders if catalog grows large.
     products = ProductService.get_products_by_category()
     low_stock = ProductService.get_low_stock(threshold=10)
     contact_messages, total_inquiries = ContactService.get_messages_paginated(limit=10, offset=0)
