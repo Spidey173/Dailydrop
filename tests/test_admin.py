@@ -206,3 +206,22 @@ def test_admin_common_js_csv_export_uses_template_literal_and_computed_sla():
     assert "97.9%" not in content
     assert "`₹${stats.total_revenue || 0}," in content
     assert "${overallSlaLabel}" in content
+
+
+def test_admin_update_product_price_formats_inr_currency(admin_client):
+    """Task 1: api_update_product_price must format the confirmation message with ₹ (INR), not $."""
+    add_res = admin_client.post(
+        "/api/v1/admin/products/add",
+        data={"name": "INR Price Test Item", "price": "100.00", "category": "Grocery", "stock": "10"},
+    )
+    assert add_res.status_code == 201
+    prod_id = add_res.get_json()["product_id"]
+
+    price_res = admin_client.post(f"/api/v1/admin/products/{prod_id}/price", json={"price": 149.5})
+    assert price_res.status_code == 200
+    payload = price_res.get_json()
+    assert payload["success"] is True
+    assert payload["new_price"] == 149.5
+    assert payload["message"] == "Price updated to ₹149.50"
+    assert "$" not in payload["message"]
+

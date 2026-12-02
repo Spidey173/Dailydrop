@@ -196,7 +196,7 @@ def api_update_product_price(product_id: int):
             jsonify(
                 {
                     "success": True,
-                    "message": f"Price updated to ${new_price:.2f}",
+                    "message": f"Price updated to ₹{new_price:.2f}",
                     "product_id": product_id,
                     "new_price": new_price,
                 }
