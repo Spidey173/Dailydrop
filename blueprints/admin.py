@@ -271,7 +271,7 @@ def process_and_persist_image(file_storage) -> str:
         with Image.open(io.BytesIO(file_bytes)) as verify_img:
             verify_img.verify()
             detected_format = (verify_img.format or "").upper()
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
         raise ValueError("Invalid or corrupted image file.") from exc
 
     if detected_format not in {"PNG", "JPEG", "WEBP"}:
