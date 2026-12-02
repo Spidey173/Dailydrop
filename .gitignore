@@ -170,3 +170,4 @@ uploads/
 static/uploads/
 !static/uploads/.gitkeep
 .env*
+!.env.example
