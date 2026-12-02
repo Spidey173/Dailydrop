@@ -3,11 +3,13 @@
  */
 
 function getAdminCsrfToken() {
-    return (
-        document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ||
-        window.CSRF_TOKEN ||
-        ''
-    );
+    const metaToken =
+        typeof document !== 'undefined' && document.querySelector
+            ? document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
+            : '';
+    if (metaToken) return metaToken;
+    if (typeof window !== 'undefined' && window.CSRF_TOKEN) return window.CSRF_TOKEN;
+    return '';
 }
 
 function csrfFetch(url, options = {}) {
@@ -15,7 +17,7 @@ function csrfFetch(url, options = {}) {
     const token = getAdminCsrfToken();
     const method = (opts.method || 'GET').toUpperCase();
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-        if (opts.headers instanceof Headers) {
+        if (typeof Headers !== 'undefined' && opts.headers instanceof Headers) {
             if (!opts.headers.has('X-CSRFToken')) {
                 opts.headers.set('X-CSRFToken', token);
             }
@@ -31,7 +33,13 @@ function csrfFetch(url, options = {}) {
     return fetch(url, opts);
 }
 
-window.csrfFetch = csrfFetch;
+if (typeof window !== 'undefined') {
+    window.csrfFetch = csrfFetch;
+    window.getAdminCsrfToken = getAdminCsrfToken;
+}
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { getAdminCsrfToken, csrfFetch };
+}
 
 function getAdminStats() {
     try {
@@ -233,13 +241,15 @@ function getAdminStats() {
         }
 
 
-        window.addEventListener('DOMContentLoaded', () => {
-            const hash = window.location.hash.replace('#', '');
-            if (['catalog', 'inquiries', 'overview'].includes(hash)) {
-                switchAdminTab(hash);
-            }
-            initAnalyticsCharts();
-            initPagination();
-            showSqlQuery('rfm');
-            updateAudienceBadges();
-        });
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('DOMContentLoaded', () => {
+                const hash = window.location.hash.replace('#', '');
+                if (['catalog', 'inquiries', 'overview'].includes(hash)) {
+                    switchAdminTab(hash);
+                }
+                initAnalyticsCharts();
+                initPagination();
+                showSqlQuery('rfm');
+                updateAudienceBadges();
+            });
+        }
