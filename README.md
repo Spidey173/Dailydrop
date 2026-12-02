@@ -36,7 +36,7 @@
 
 | Storefront & Catalog | Admin Analytics Dashboard |
 | :---: | :---: |
-| ![Storefront](static/screenshots/storefront.png) | ![Admin Dashboard](static/screenshots/admin-dashboard.png) |
+| ![Storefront](static/screenshots/storefront.webp) | ![Admin Dashboard](static/screenshots/admin-dashboard.png) |
 
 ---
 
