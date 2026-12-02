@@ -86,8 +86,8 @@ cd Dailydrop
 psql -U postgres -c "CREATE USER dailydrop WITH PASSWORD 'dailydrop_dev_password';"
 psql -U postgres -c "CREATE DATABASE dailydrop OWNER dailydrop;"
 
-# 2. Create & activate virtual environment
-python3 -m venv venv
+# 2. Create & activate virtual environment (CI runs Python 3.11 & 3.12; 3.11 recommended locally)
+python3.11 -m venv venv
 # macOS / Linux:  source venv/bin/activate
 # Windows (CMD):  venv\Scripts\activate.bat
 # Windows (PS):   .\venv\Scripts\Activate.ps1
@@ -121,7 +121,7 @@ python3 analytics/generate_demo_data.py --reset
 See [`.env.example`](.env.example) for all supported keys:
 - `DATABASE_URL` — PostgreSQL connection string
 - `SECRET_KEY` — Flask session & CSRF secret
-- `FLASK_ENV` — `development`, `testing`, or `production`
+- `FLASK_ENV` — `development`, `testing`, or `production` (`docker-compose.yml` defaults to `development` for local dev/seeding; set `FLASK_ENV=production` explicitly in any production or non-local deploy config)
 - `REDIS_URL` — Redis connection string (required in development and production)
 - `SESSION_COOKIE_SECURE` — `false` by default for local HTTP
 - `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` — Optional Razorpay API credentials
