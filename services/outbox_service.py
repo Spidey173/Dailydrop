@@ -131,7 +131,7 @@ class OutboxService:
                     if isinstance(ev.get("payload"), str):
                         try:
                             ev["payload"] = json.loads(ev["payload"])
-                        except Exception:
+                        except (json.JSONDecodeError, TypeError):
                             pass
                     events.append(ev)
                 return events
@@ -188,7 +188,7 @@ class OutboxService:
                             if isinstance(ev.get("payload"), str):
                                 try:
                                     ev["payload"] = json.loads(ev["payload"])
-                                except Exception:
+                                except (json.JSONDecodeError, TypeError):
                                     pass
                             events.append(ev)
                         return events
@@ -218,7 +218,7 @@ class OutboxService:
     @staticmethod
     def mark_processed(event_id: str) -> bool:
         """Mark an outbox event as successfully processed/relayed."""
-        from core.database import get_db_connection
+        from core.database import DatabaseError, get_db_connection
 
         try:
             with get_db_connection() as conn:
@@ -234,8 +234,8 @@ class OutboxService:
                         (event_id,),
                     )
             return True
-        except Exception as e:
-            logger.error(f"Error marking outbox event {event_id} processed: {e}")
+        except (psycopg2.Error, DatabaseError) as e:
+            logger.error(f"Error marking outbox event {event_id} processed: {e}", exc_info=True)
             return False
 
     @staticmethod
@@ -249,7 +249,7 @@ class OutboxService:
         Record per-event failure, increment retry_count, schedule exponential backoff,
         and transition to DEAD_LETTER once retry_count reaches max_retries.
         """
-        from core.database import get_db_connection
+        from core.database import DatabaseError, get_db_connection
 
         effective_max = (
             max_retries if max_retries is not None else _get_env_int("OUTBOX_MAX_RETRIES", DEFAULT_MAX_RETRIES)
@@ -302,14 +302,14 @@ class OutboxService:
                                 error_message,
                             )
             return True
-        except Exception as e:
-            logger.error(f"Error marking outbox event {event_id} failed: {e}")
+        except (psycopg2.Error, DatabaseError) as e:
+            logger.error(f"Error marking outbox event {event_id} failed: {e}", exc_info=True)
             return False
 
     @staticmethod
     def mark_dead_letter(event_id: str, error_message: str) -> bool:
         """Immediately transition an unrecoverable or unknown event to DEAD_LETTER."""
-        from core.database import get_db_connection
+        from core.database import DatabaseError, get_db_connection
 
         try:
             with get_db_connection() as conn:
@@ -325,8 +325,8 @@ class OutboxService:
                         (str(error_message)[:1000], event_id),
                     )
             return True
-        except Exception as e:
-            logger.error(f"Error moving outbox event {event_id} to DEAD_LETTER: {e}")
+        except (psycopg2.Error, DatabaseError) as e:
+            logger.error(f"Error moving outbox event {event_id} to DEAD_LETTER: {e}", exc_info=True)
             return False
 
     @classmethod
@@ -402,10 +402,12 @@ class OutboxService:
             )
         finally:
             if redis_client is not None:
+                from redis.exceptions import RedisError
+
                 try:
                     redis_client.delete(lock_key)
-                except Exception:
-                    pass
+                except RedisError as lock_err:
+                    logger.warning("Failed to release refund lock %s: %s", lock_key, lock_err)
 
     @classmethod
     def relay_events(

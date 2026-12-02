@@ -3,9 +3,11 @@ Admin blueprint managing dashboard analytics, customer order management, and pro
 """
 
 import logging
+import psycopg2
 from flask import Blueprint, render_template, request, jsonify
 from werkzeug.exceptions import RequestEntityTooLarge
 
+from core.database import DatabaseError
 from services.product_service import ProductService
 from services.order_service import OrderService
 from services.contact_service import ContactService
@@ -312,9 +314,12 @@ def api_add_product():
         raise
     except ValueError as ve:
         return jsonify({"success": False, "error": str(ve)}), 400
-    except Exception as e:
-        logger.error(f"Error adding product: {e}")
+    except (DatabaseError, psycopg2.Error, OSError) as e:
+        logger.error(f"Error adding product: {e}", exc_info=True)
         return jsonify({"success": False, "error": str(e)}), 500
+    except Exception:
+        logger.exception("Unexpected error adding product")
+        raise
 
 
 @admin_bp.route("/api/v1/admin/products/<int:product_id>/edit", methods=["POST", "PUT"], endpoint="api_edit_product")
@@ -364,9 +369,12 @@ def api_edit_product(product_id: int):
         raise
     except ValueError as ve:
         return jsonify({"success": False, "error": str(ve)}), 400
-    except Exception as e:
-        logger.error(f"Error editing product #{product_id}: {e}")
+    except (DatabaseError, psycopg2.Error, OSError) as e:
+        logger.error(f"Error editing product #{product_id}: {e}", exc_info=True)
         return jsonify({"success": False, "error": str(e)}), 500
+    except Exception:
+        logger.exception("Unexpected error editing product #%s", product_id)
+        raise
 
 
 @admin_bp.route(

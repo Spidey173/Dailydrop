@@ -73,9 +73,7 @@ class PaymentService:
                 if not prod and name:
                     try:
                         prod = ProductService.get_product_by_name(name)
-                    except Exception as prod_err:
-                        if is_transient_db_error(prod_err) or isinstance(prod_err, DatabaseError):
-                            raise
+                    except (ValueError, KeyError, TypeError):
                         prod = None
 
                 if prod and "price" in prod:
