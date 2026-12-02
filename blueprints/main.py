@@ -133,21 +133,99 @@ def about_us() -> str:
 # ==================== System Health & Observability ====================
 
 
+def _collect_outbox_health(db_connected: bool) -> dict:
+    """Query live transactional outbox counts without letting failures crash /healthz."""
+    outbox: dict = {
+        "relay": "transactional_outbox",
+        "status": "unavailable",
+        "pending": None,
+        "in_progress": None,
+        "dead_letter": None,
+    }
+    if not db_connected:
+        return outbox
+
+    import psycopg2
+    from core.database import DatabaseError, get_db_connection
+
+    try:
+        counts = {"PENDING": 0, "IN_PROGRESS": 0, "DEAD_LETTER": 0}
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT status, COUNT(*) FROM outbox_events GROUP BY status")
+                for row in cursor.fetchall():
+                    st = row["status"] if isinstance(row, dict) else row[0]
+                    cnt = row["count"] if isinstance(row, dict) else row[1]
+                    if st in counts:
+                        counts[st] = int(cnt)
+        outbox.update(
+            {
+                "status": "degraded" if counts["DEAD_LETTER"] > 0 else "healthy",
+                "pending": counts["PENDING"],
+                "in_progress": counts["IN_PROGRESS"],
+                "dead_letter": counts["DEAD_LETTER"],
+            }
+        )
+    except (psycopg2.Error, DatabaseError) as exc:
+        logger.warning(f"Failed to query outbox health metrics: {exc}")
+    return outbox
+
+
+def _collect_rq_worker_health(redis_connected: bool) -> dict:
+    """Inspect active RQ workers via Redis without letting inspection errors crash /healthz."""
+    rq_info: dict = {
+        "queue": "dailydrop_tasks",
+        "status": "unavailable",
+        "active_workers": None,
+        "workers": [],
+    }
+    if not redis_connected:
+        return rq_info
+
+    from redis.exceptions import RedisError
+    from rq import Worker
+    from services.redis_service import RedisService
+
+    try:
+        raw_client = RedisService.get_raw_client()
+        if raw_client is None:
+            rq_info["status"] = "unavailable"
+            return rq_info
+
+        workers = Worker.all(connection=raw_client)
+        worker_names = [str(getattr(w, "name", w)) for w in workers]
+        active_count = len(workers)
+        rq_info.update(
+            {
+                "status": "active" if active_count > 0 else "no_active_workers",
+                "active_workers": active_count,
+                "workers": worker_names,
+            }
+        )
+    except (RedisError, Exception) as exc:
+        logger.warning(f"Failed to inspect RQ workers: {exc}")
+        rq_info["status"] = "error"
+        rq_info["error"] = "Worker inspection failed"
+    return rq_info
+
+
 @main_bp.route("/healthz", methods=["GET"], endpoint="healthz")
 @main_bp.route("/api/v1/health", methods=["GET"], endpoint="api_health")
 def health_check():
     """
     Application Health Check Endpoint.
-    Checks PostgreSQL database ping latency, Redis cache availability,
-    worker queue status, and storage configuration.
-    Returns HTTP 200 if healthy, HTTP 503 if primary database is degraded.
+    Checks PostgreSQL database ping latency, Redis availability, live RQ worker
+    liveness, transactional outbox counts, and storage configuration.
+    Returns HTTP 200 when critical dependencies (PostgreSQL and Redis) are connected,
+    or HTTP 503 if a critical dependency is degraded.
     """
     import time
+    from redis.exceptions import RedisError
     from core.database import get_db_connection
     from services.redis_service import RedisService
     from flask import current_app, jsonify
 
-    health_status = {
+    health_status: dict = {
         "status": "healthy",
         "timestamp": time.time(),
         "environment": current_app.config.get("ENV", "development"),
@@ -160,6 +238,7 @@ def health_check():
     }
 
     # 1. Check PostgreSQL Database
+    db_connected = False
     t0 = time.time()
     try:
         with get_db_connection() as conn:
@@ -167,6 +246,7 @@ def health_check():
                 cursor.execute("SELECT 1")
                 cursor.fetchone()
         db_latency_ms = round((time.time() - t0) * 1000, 2)
+        db_connected = True
         health_status["components"]["database"] = {
             "status": "connected",
             "type": "PostgreSQL",
@@ -176,16 +256,26 @@ def health_check():
         health_status["status"] = "degraded"
         health_status["components"]["database"] = {"status": "disconnected", "error": "Database connection failed"}
 
-    # 2. Check Redis Cache
+    # 2. Check Redis Availability
+    redis_connected = False
     try:
         t_redis = time.time()
         is_ready = RedisService.is_available()
         redis_latency_ms = round((time.time() - t_redis) * 1000, 2)
-        health_status["components"]["redis"] = {
-            "status": "connected" if is_ready else "degraded",
-            "latency_ms": redis_latency_ms,
-        }
-    except Exception:
+        if is_ready:
+            redis_connected = True
+            health_status["components"]["redis"] = {
+                "status": "connected",
+                "latency_ms": redis_latency_ms,
+            }
+        else:
+            health_status["status"] = "degraded"
+            health_status["components"]["redis"] = {
+                "status": "degraded",
+                "latency_ms": redis_latency_ms,
+            }
+    except (RedisError, Exception):
+        health_status["status"] = "degraded"
         health_status["components"]["redis"] = {"status": "error", "error": "Redis connection failed"}
 
     # 3. Check Storage & Uploads
@@ -197,47 +287,29 @@ def health_check():
             "folder": current_app.config.get("UPLOAD_FOLDER", "static/uploads"),
         }
 
-    # 4. Background Worker Queue & Live Transactional Outbox Health
-    worker_info: dict = {
+    # 4. Background RQ Worker Liveness & Live Transactional Outbox Health
+    outbox_info = _collect_outbox_health(db_connected=db_connected)
+    rq_info = _collect_rq_worker_health(redis_connected=redis_connected)
+
+    if outbox_info["status"] == "unavailable" and rq_info["status"] in ("unavailable", "error"):
+        worker_status = "unavailable"
+    elif outbox_info["status"] == "degraded" or rq_info["status"] in ("unavailable", "error"):
+        worker_status = "degraded"
+    elif (rq_info["active_workers"] or 0) > 0:
+        worker_status = "healthy"
+    else:
+        worker_status = "idle"
+
+    health_status["components"]["worker"] = {
         "queue": "dailydrop_tasks",
         "relay": "transactional_outbox",
-        "status": "unavailable",
-        "pending": None,
-        "dead_letter": None,
+        "status": worker_status,
+        "active_workers": rq_info["active_workers"],
+        "pending": outbox_info["pending"],
+        "dead_letter": outbox_info["dead_letter"],
+        "rq": rq_info,
+        "outbox": outbox_info,
     }
-    if health_status["components"]["database"]["status"] == "connected":
-        import psycopg2
-        from core.database import DatabaseError
-
-        try:
-            counts = {"PENDING": 0, "IN_PROGRESS": 0, "DEAD_LETTER": 0}
-            with get_db_connection() as conn:
-                with conn.cursor() as cursor:
-                    cursor.execute("SELECT status, COUNT(*) FROM outbox_events GROUP BY status")
-                    for row in cursor.fetchall():
-                        st = row["status"] if isinstance(row, dict) else row[0]
-                        cnt = row["count"] if isinstance(row, dict) else row[1]
-                        if st in counts:
-                            counts[st] = int(cnt)
-            pending_count = counts["PENDING"]
-            in_progress_count = counts["IN_PROGRESS"]
-            dead_letter_count = counts["DEAD_LETTER"]
-            worker_info.update(
-                {
-                    "status": "degraded" if dead_letter_count > 0 else "healthy",
-                    "pending": pending_count,
-                    "dead_letter": dead_letter_count,
-                    "outbox": {
-                        "pending": pending_count,
-                        "in_progress": in_progress_count,
-                        "dead_letter": dead_letter_count,
-                    },
-                }
-            )
-        except (psycopg2.Error, DatabaseError) as exc:
-            logger.warning(f"Failed to query outbox health metrics: {exc}")
-
-    health_status["components"]["worker"] = worker_info
 
     status_code = 200 if health_status["status"] == "healthy" else 503
     return jsonify(health_status), status_code

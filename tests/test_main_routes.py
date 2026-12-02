@@ -86,7 +86,7 @@ def test_verification_endpoints(client):
 
 
 def test_healthz_reports_live_outbox_counts(client):
-    """Verify /healthz reports live pending and dead_letter outbox_events counts."""
+    """Verify /healthz reports live pending, in_progress, dead_letter outbox metrics and RQ idle state."""
     from services.outbox_service import OutboxService
 
     res_empty = client.get("/healthz")
@@ -94,7 +94,10 @@ def test_healthz_reports_live_outbox_counts(client):
     worker_empty = res_empty.get_json()["components"]["worker"]
     assert worker_empty["queue"] == "dailydrop_tasks"
     assert worker_empty["relay"] == "transactional_outbox"
-    assert worker_empty["status"] == "healthy"
+    assert worker_empty["status"] == "idle"
+    assert worker_empty["active_workers"] == 0
+    assert worker_empty["rq"]["status"] == "no_active_workers"
+    assert worker_empty["outbox"]["status"] == "healthy"
     assert worker_empty["pending"] == 0
     assert worker_empty["dead_letter"] == 0
 
@@ -111,7 +114,67 @@ def test_healthz_reports_live_outbox_counts(client):
     assert worker_pop["pending"] == 1
     assert worker_pop["dead_letter"] == 1
     assert worker_pop["status"] == "degraded"
-    assert worker_pop["outbox"] == {"pending": 1, "in_progress": 0, "dead_letter": 1}
+    assert worker_pop["outbox"] == {
+        "relay": "transactional_outbox",
+        "status": "degraded",
+        "pending": 1,
+        "in_progress": 0,
+        "dead_letter": 1,
+    }
+
+
+def test_healthz_rq_worker_liveness_and_failure_modes(client, monkeypatch):
+    """Verify /healthz reports active RQ workers, Redis outages, and RQ inspection failures safely."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from redis.exceptions import ConnectionError as RedisConnectionError
+    from services.redis_service import RedisService
+
+    # 1. One or more active RQ workers -> worker.status == 'healthy' and rq.status == 'active'
+    fake_workers = [SimpleNamespace(name="worker-1"), SimpleNamespace(name="worker-2")]
+    with patch("rq.Worker.all", return_value=fake_workers):
+        res_active = client.get("/healthz")
+    assert res_active.status_code == 200
+    body_active = res_active.get_json()
+    assert body_active["status"] == "healthy"
+    assert body_active["components"]["redis"]["status"] == "connected"
+    assert body_active["components"]["worker"]["status"] == "healthy"
+    assert body_active["components"]["worker"]["active_workers"] == 2
+    assert body_active["components"]["worker"]["rq"]["status"] == "active"
+    assert body_active["components"]["worker"]["rq"]["workers"] == ["worker-1", "worker-2"]
+
+    # 2. RQ Worker inspection failure -> does not crash app; marks worker/rq degraded/error
+    with patch("rq.Worker.all", side_effect=RuntimeError("RQ metadata corrupt")):
+        res_rq_err = client.get("/healthz")
+    assert res_rq_err.status_code == 200
+    body_rq_err = res_rq_err.get_json()
+    assert body_rq_err["status"] == "healthy"
+    assert body_rq_err["components"]["worker"]["status"] == "degraded"
+    assert body_rq_err["components"]["worker"]["active_workers"] is None
+    assert body_rq_err["components"]["worker"]["rq"]["status"] == "error"
+
+    # 3. Redis connection failure (is_available returns False) -> HTTP 503 degraded, rq unavailable
+    monkeypatch.setattr(RedisService, "is_available", classmethod(lambda cls: False))
+    res_redis_down = client.get("/healthz")
+    assert res_redis_down.status_code == 503
+    body_redis_down = res_redis_down.get_json()
+    assert body_redis_down["status"] == "degraded"
+    assert body_redis_down["components"]["redis"]["status"] == "degraded"
+    assert body_redis_down["components"]["worker"]["rq"]["status"] == "unavailable"
+    assert body_redis_down["components"]["worker"]["active_workers"] is None
+
+    # 4. Redis connection exception -> HTTP 503 degraded without unhandled exception
+    monkeypatch.setattr(
+        RedisService,
+        "is_available",
+        classmethod(lambda cls: (_ for _ in ()).throw(RedisConnectionError("Redis offline"))),
+    )
+    res_redis_exc = client.get("/healthz")
+    assert res_redis_exc.status_code == 503
+    body_redis_exc = res_redis_exc.get_json()
+    assert body_redis_exc["status"] == "degraded"
+    assert body_redis_exc["components"]["redis"]["status"] == "error"
+    assert body_redis_exc["components"]["worker"]["rq"]["status"] == "unavailable"
 
 
 def test_root_route_authenticated_vs_guest(client):
