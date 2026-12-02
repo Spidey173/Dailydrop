@@ -83,7 +83,7 @@ def test_repo_hygiene_docs_scripts_and_env_example():
 
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert "LOCAL DEMO ONLY" in readme
-    assert "python3 -m migrations.runner" in readme
+    assert "python -m migrations.runner" in readme
     assert "outbox_relay.py" in readme
     assert "http://localhost:8025" in readme
     assert "OUTBOX_POLL_INTERVAL_SECONDS" in readme

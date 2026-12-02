@@ -24,11 +24,11 @@
 
 ## 🛠️ Tech Stack
 
-- **Backend:** Python 3.11+, Flask 3, Gunicorn
+- **Backend:** Python 3.11 / 3.12, Flask 3, Gunicorn (Linux/macOS/Docker)
 - **Database & Cache:** PostgreSQL 16 (Docker), Redis (cache, rate limiting, distributed stock locks, and RQ queue)
 - **Frontend:** Jinja2 Templates, HTML5, CSS3, Vanilla JavaScript, Chart.js
-- **Payments & Background Jobs:** Razorpay API, RQ (Redis Queue)
-- **DevOps & Quality:** Docker, Docker Compose, GitHub Actions, Pytest, Testcontainers, Ruff, Black
+- **Payments, Email & Background Jobs:** Razorpay API, RQ (Redis Queue), MailHog (local SMTP)
+- **DevOps & Quality:** Docker, Docker Compose, GitHub Actions, Pytest, Testcontainers, Ruff, Black, Mypy, pip-audit
 
 ---
 
@@ -91,20 +91,19 @@ cd Dailydrop
 psql -U postgres -c "CREATE USER dailydrop WITH PASSWORD 'dailydrop_dev_password';"
 psql -U postgres -c "CREATE DATABASE dailydrop OWNER dailydrop;"
 
-# 2. Create & activate virtual environment (CI runs Python 3.11 & 3.12; 3.11 recommended locally)
-python3.11 -m venv venv
-# macOS / Linux:  source venv/bin/activate
-# Windows (CMD):  venv\Scripts\activate.bat
-# Windows (PS):   .\venv\Scripts\Activate.ps1
+# 2. Create & activate virtual environment (Python 3.11 or 3.12; see .python-version)
+# macOS / Linux:  python3 -m venv venv && source venv/bin/activate
+# Windows (CMD):  py -3.12 -m venv venv && venv\Scripts\activate.bat
+# Windows (PS):   py -3.12 -m venv venv; .\venv\Scripts\Activate.ps1
 
 # 3. Install dependencies & configure env
 pip install -r requirements.txt -r requirements-dev.txt
 cp .env.example .env      # Windows CMD: copy .env.example .env
 
-# 4. Migrate, seed, and start server
-python3 -m migrations.runner
-python3 seed.py
-python3 app.py
+# 4. Migrate, seed, and start server (inside the activated venv)
+python -m migrations.runner
+python seed.py
+python app.py
 
 # 5. (Optional, in separate terminals) Run the outbox relay and RQ worker for background email/outbox processing
 python outbox_relay.py
