@@ -7,6 +7,8 @@ order line items queries, and pending orders staging.
 import json
 import logging
 from typing import Any, Dict, List, Optional
+
+import psycopg2
 from psycopg2.extras import RealDictCursor
 from core.database import get_db_connection, DatabaseError
 
@@ -25,9 +27,40 @@ def get_all_orders_with_user_info() -> List[Dict[str, Any]]:
                     ORDER BY o.order_date DESC
                 """)
                 return [dict(row) for row in cursor.fetchall()]
-    except Exception as e:
+    except (psycopg2.Error, DatabaseError) as e:
         logger.error(f"Error retrieving all orders for admin: {e}")
         raise DatabaseError(f"Failed to retrieve orders: {e}") from e
+    except Exception:
+        logger.exception("Unexpected error retrieving all orders for admin")
+        raise
+
+
+def get_orders_paginated(limit: int = 50, offset: int = 0):
+    """Retrieve a paginated slice of orders joined with user email, plus total count."""
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+                cursor.execute("SELECT COUNT(*) AS total FROM orders")
+                count_row = cursor.fetchone()
+                total = int(count_row["total"]) if count_row else 0
+
+                cursor.execute(
+                    """
+                    SELECT o.*, COALESCE(u.email, 'customer@dailydrop.com') as user_email
+                    FROM orders o
+                    LEFT JOIN users u ON o.user_id = u.id
+                    ORDER BY o.order_date DESC, o.order_id DESC
+                    LIMIT %s OFFSET %s
+                    """,
+                    (limit, offset),
+                )
+                return [dict(row) for row in cursor.fetchall()], total
+    except (psycopg2.Error, DatabaseError) as e:
+        logger.error(f"Error retrieving paginated orders for admin: {e}")
+        raise DatabaseError(f"Failed to retrieve paginated orders: {e}") from e
+    except Exception:
+        logger.exception("Unexpected error retrieving paginated orders for admin")
+        raise
 
 
 def update_order_status(order_id: int, status: str) -> bool:
@@ -37,9 +70,12 @@ def update_order_status(order_id: int, status: str) -> bool:
             with conn.cursor() as cursor:
                 cursor.execute("UPDATE orders SET status = %s WHERE order_id = %s", (status, order_id))
                 return cursor.rowcount > 0
-    except Exception as e:
+    except (psycopg2.Error, DatabaseError) as e:
         logger.error(f"Error updating order status: {e}")
         raise DatabaseError(f"Failed to update order status: {e}") from e
+    except Exception:
+        logger.exception("Unexpected error updating order status for order #%s", order_id)
+        raise
 
 
 def get_order_items(order_id: int) -> List[Dict[str, Any]]:
@@ -66,9 +102,12 @@ def get_order_items(order_id: int) -> List[Dict[str, Any]]:
                     item_d["name"] = item_d.get("product_name")
                     results.append(item_d)
                 return results
-    except Exception as e:
+    except (psycopg2.Error, DatabaseError) as e:
         logger.error(f"Error fetching order items for order #{order_id}: {e}")
         return []
+    except Exception:
+        logger.exception("Unexpected error fetching order items for order #%s", order_id)
+        raise
 
 
 def save_pending_order(
@@ -90,124 +129,55 @@ def save_pending_order(
                 # Validate user_id exists if provided to prevent foreign key aborts on live DB
                 validated_user_id = user_id
                 if user_id is not None:
-                    try:
-                        cursor.execute("SELECT id FROM users WHERE id = %s", (user_id,))
-                        if not cursor.fetchone():
-                            logger.warning(
-                                f"User ID #{user_id} not found in users table. Setting pending_order user_id to None."
-                            )
-                            validated_user_id = None
-                    except Exception:
-                        pass
+                    cursor.execute("SELECT id FROM users WHERE id = %s", (user_id,))
+                    if not cursor.fetchone():
+                        logger.warning(
+                            f"User ID #{user_id} not found in users table. Setting pending_order user_id to None."
+                        )
+                        validated_user_id = None
 
-                try:
-                    cursor.execute("SAVEPOINT save_pending_sp")
-                    try:
-                        cursor.execute(
-                            """
-                            INSERT INTO pending_orders (razorpay_order_id, user_id, full_name, phone_number, address, city, products_data, total_amount)
-                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                            ON CONFLICT (razorpay_order_id) DO UPDATE SET
-                                user_id = EXCLUDED.user_id,
-                                full_name = EXCLUDED.full_name,
-                                phone_number = EXCLUDED.phone_number,
-                                address = EXCLUDED.address,
-                                city = EXCLUDED.city,
-                                products_data = EXCLUDED.products_data,
-                                total_amount = EXCLUDED.total_amount
-                        """,
-                            (
-                                razorpay_order_id,
-                                validated_user_id,
-                                full_name,
-                                phone_number,
-                                address,
-                                target_city,
-                                products_json,
-                                total_amount,
-                            ),
-                        )
-                    except Exception:
-                        cursor.execute(
-                            """
-                            INSERT INTO pending_orders (razorpay_order_id, user_id, full_name, phone_number, address, products_data, total_amount)
-                            VALUES (%s, %s, %s, %s, %s, %s, %s)
-                            ON CONFLICT (razorpay_order_id) DO UPDATE SET
-                                user_id = EXCLUDED.user_id,
-                                full_name = EXCLUDED.full_name,
-                                phone_number = EXCLUDED.phone_number,
-                                address = EXCLUDED.address,
-                                products_data = EXCLUDED.products_data,
-                                total_amount = EXCLUDED.total_amount
-                        """,
-                            (
-                                razorpay_order_id,
-                                validated_user_id,
-                                full_name,
-                                phone_number,
-                                address,
-                                products_json,
-                                total_amount,
-                            ),
-                        )
-                    cursor.execute("RELEASE SAVEPOINT save_pending_sp")
-                except Exception:
-                    try:
-                        cursor.execute("ROLLBACK TO SAVEPOINT save_pending_sp")
-                    except Exception:
-                        pass
-                    # Fallback for environments or SQLite without ON CONFLICT DO UPDATE
-                    cursor.execute("DELETE FROM pending_orders WHERE razorpay_order_id = %s", (razorpay_order_id,))
-                    try:
-                        cursor.execute(
-                            """
-                            INSERT INTO pending_orders (razorpay_order_id, user_id, full_name, phone_number, address, city, products_data, total_amount)
-                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                        """,
-                            (
-                                razorpay_order_id,
-                                validated_user_id,
-                                full_name,
-                                phone_number,
-                                address,
-                                target_city,
-                                products_json,
-                                total_amount,
-                            ),
-                        )
-                    except Exception:
-                        cursor.execute(
-                            """
-                            INSERT INTO pending_orders (razorpay_order_id, user_id, full_name, phone_number, address, products_data, total_amount)
-                            VALUES (%s, %s, %s, %s, %s, %s, %s)
-                        """,
-                            (
-                                razorpay_order_id,
-                                validated_user_id,
-                                full_name,
-                                phone_number,
-                                address,
-                                products_json,
-                                total_amount,
-                            ),
-                        )
+                cursor.execute(
+                    """
+                    INSERT INTO pending_orders (
+                        razorpay_order_id, user_id, full_name, phone_number, address, city, products_data, total_amount
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (razorpay_order_id) DO UPDATE SET
+                        user_id = EXCLUDED.user_id,
+                        full_name = EXCLUDED.full_name,
+                        phone_number = EXCLUDED.phone_number,
+                        address = EXCLUDED.address,
+                        city = EXCLUDED.city,
+                        products_data = EXCLUDED.products_data,
+                        total_amount = EXCLUDED.total_amount
+                    """,
+                    (
+                        razorpay_order_id,
+                        validated_user_id,
+                        full_name,
+                        phone_number,
+                        address,
+                        target_city,
+                        products_json,
+                        total_amount,
+                    ),
+                )
                 return True
-    except Exception as e:
-        logger.error(f"Error saving pending order for {razorpay_order_id}: {e}")
+    except (psycopg2.IntegrityError, psycopg2.OperationalError, psycopg2.Error, DatabaseError) as e:
+        logger.error(f"Database error saving pending order for {razorpay_order_id}: {e}", exc_info=True)
         return False
+    except Exception:
+        logger.exception("Unexpected error saving pending order for %s", razorpay_order_id)
+        raise
 
 
 def get_pending_order(razorpay_order_id: str) -> Optional[Dict[str, Any]]:
-    """Retrieve pending order by Razorpay order ID."""
-    try:
-        with get_db_connection() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-                cursor.execute("SELECT * FROM pending_orders WHERE razorpay_order_id = %s", (razorpay_order_id,))
-                row = cursor.fetchone()
-                return dict(row) if row else None
-    except Exception as e:
-        logger.error(f"Error getting pending order {razorpay_order_id}: {e}")
-        return None
+    """Retrieve pending order by Razorpay order ID, propagating database errors."""
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute("SELECT * FROM pending_orders WHERE razorpay_order_id = %s", (razorpay_order_id,))
+            row = cursor.fetchone()
+            return dict(row) if row else None
 
 
 def delete_pending_order(razorpay_order_id: str) -> bool:
@@ -217,9 +187,12 @@ def delete_pending_order(razorpay_order_id: str) -> bool:
             with conn.cursor() as cursor:
                 cursor.execute("DELETE FROM pending_orders WHERE razorpay_order_id = %s", (razorpay_order_id,))
                 return cursor.rowcount > 0
-    except Exception as e:
+    except (psycopg2.Error, DatabaseError) as e:
         logger.error(f"Error deleting pending order {razorpay_order_id}: {e}")
         return False
+    except Exception:
+        logger.exception("Unexpected error deleting pending order %s", razorpay_order_id)
+        raise
 
 
 def get_order_by_payment_or_razorpay_id(

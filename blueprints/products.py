@@ -206,7 +206,7 @@ ALL_AISLES_META = [
         "url": "/beverages",
         "name": "Beverages & Drinks",
         "icon": "fa-glass-whiskey",
-        "image": "/static/image/beverages.webp",
+        "image": "/static/image/beverages.jpg",
         "desc": "Juices, craft sodas, refreshing lassis & energy drinks",
     },
     {
@@ -214,7 +214,7 @@ ALL_AISLES_META = [
         "url": "/baby_care",
         "name": "Baby Care",
         "icon": "fa-baby",
-        "image": "/static/image/babycare.jpeg",
+        "image": "/static/image/baby.png",
         "desc": "Diapers, gentle wipes, organic baby food & lotions",
     },
     {
@@ -222,7 +222,7 @@ ALL_AISLES_META = [
         "url": "/personal_care",
         "name": "Personal Care",
         "icon": "fa-spa",
-        "image": "/static/image/personalcare.jpeg",
+        "image": "/static/image/personalcare.jpg",
         "desc": "Facewashes, soaps, shampoos, hair oils & grooming",
     },
     {
@@ -230,7 +230,7 @@ ALL_AISLES_META = [
         "url": "/household_items",
         "name": "Household Items",
         "icon": "fa-home",
-        "image": "/static/image/households.jpeg",
+        "image": "/static/image/household.jpeg",
         "desc": "Cleaning supplies, detergents, dishwash & air fresheners",
     },
     {

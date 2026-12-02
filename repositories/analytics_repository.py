@@ -384,30 +384,41 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                 market_basket = []
                 try:
                     cursor.execute("""
-                        WITH item_pairs AS (
+                        WITH active_orders AS (
+                            SELECT order_id
+                            FROM orders
+                            WHERE status <> 'Cancelled'
+                        ),
+                        item_pairs AS (
                             SELECT 
                                 oi1.product_name AS product_a,
                                 oi2.product_name AS product_b,
                                 COUNT(DISTINCT oi1.order_id) AS pair_orders
                             FROM order_items oi1
+                            JOIN active_orders ao ON oi1.order_id = ao.order_id
                             JOIN order_items oi2 ON oi1.order_id = oi2.order_id AND oi1.product_id < oi2.product_id
                             GROUP BY oi1.product_name, oi2.product_name
                         ),
                         item_counts AS (
-                            SELECT product_name, COUNT(DISTINCT order_id) AS item_orders
-                            FROM order_items
-                            GROUP BY product_name
+                            SELECT oi.product_name, COUNT(DISTINCT oi.order_id) AS item_orders
+                            FROM order_items oi
+                            JOIN active_orders ao ON oi.order_id = ao.order_id
+                            GROUP BY oi.product_name
                         ),
-                        total_delivered AS (
-                            SELECT COUNT(DISTINCT order_id) AS total_orders FROM orders WHERE status = 'Delivered'
+                        total_active AS (
+                            SELECT COUNT(DISTINCT order_id) AS total_orders FROM active_orders
                         )
                         SELECT 
                             p.product_a,
                             p.product_b,
                             p.pair_orders,
-                            ROUND((p.pair_orders::numeric * t.total_orders) / (c1.item_orders * c2.item_orders), 2) AS lift
+                            ROUND(
+                                (p.pair_orders::numeric * t.total_orders)
+                                / NULLIF(c1.item_orders * c2.item_orders, 0),
+                                2
+                            ) AS lift
                         FROM item_pairs p
-                        CROSS JOIN total_delivered t
+                        CROSS JOIN total_active t
                         JOIN item_counts c1 ON p.product_a = c1.product_name
                         JOIN item_counts c2 ON p.product_b = c2.product_name
                         ORDER BY p.pair_orders DESC, lift DESC
@@ -431,7 +442,7 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                         WITH user_first_order AS (
                             SELECT user_id, DATE_TRUNC('month', MIN(order_date)) AS cohort_month
                             FROM orders
-                            WHERE status = 'Delivered'
+                            WHERE status <> 'Cancelled'
                             GROUP BY user_id
                         ),
                         user_activities AS (
@@ -442,7 +453,7 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                                 (EXTRACT(MONTH FROM o.order_date) - EXTRACT(MONTH FROM ufo.cohort_month)) AS month_number
                             FROM orders o
                             JOIN user_first_order ufo ON o.user_id = ufo.user_id
-                            WHERE o.status = 'Delivered'
+                            WHERE o.status <> 'Cancelled'
                             GROUP BY o.user_id, ufo.cohort_month, month_number
                         ),
                         cohort_sizes AS (
@@ -462,7 +473,7 @@ def get_unified_analytics(days: int = 30) -> Dict[str, Any]:
                             GROUP BY ua.cohort_month, cs.total_users, ua.month_number
                             ORDER BY cohort, month_number
                         )
-                        SELECT * FROM cohort_retention WHERE cohort >= '2026-05' ORDER BY cohort DESC, month_number ASC;
+                        SELECT * FROM cohort_retention ORDER BY cohort DESC, month_number ASC;
                     """)
                     cohort_rows = cursor.fetchall()
                     cohort_map = {}

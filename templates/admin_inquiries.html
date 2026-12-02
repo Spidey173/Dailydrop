@@ -619,10 +619,10 @@
             </span>
         </div>
         <div class="nav-actions">
-            <a href="{{ url_for('admin_dashboard') }}" class="btn btn-outline">
+            <a href="{{ url_for('admin.admin_dashboard') }}" class="btn btn-outline">
                 <i class="fa-solid fa-boxes-stacked"></i> Products Catalog
             </a>
-            <a href="{{ url_for('admin_orders') }}" class="btn btn-outline">
+            <a href="{{ url_for('admin.admin_orders') }}" class="btn btn-outline">
                 <i class="fa-solid fa-truck-fast"></i> Customer Orders
             </a>
             <a href="/store" class="btn btn-outline">
@@ -642,7 +642,7 @@
                 <h1>Customer Inquiries & Feedback Center</h1>
                 <p>Read full message submissions, inspect customer queries, and manage received contact requests.</p>
             </div>
-            <a href="{{ url_for('admin_dashboard') }}" class="btn btn-primary">
+            <a href="{{ url_for('admin.admin_dashboard') }}" class="btn btn-primary">
                 <i class="fa-solid fa-arrow-left"></i> Back to Catalog Management
             </a>
         </div>
@@ -764,6 +764,21 @@
             </div>
             {% endfor %}
         </div>
+        {% if pagination %}
+        <div class="pagination-controls" style="display:flex; justify-content:space-between; align-items:center; margin-top:20px; padding:16px 24px; background:var(--card-bg); border:1px solid var(--card-border); border-radius:14px;">
+            <span style="font-size:0.85rem; color:var(--text-muted);">
+                Showing {{ pagination.offset + 1 if pagination.total > 0 else 0 }}–{{ [pagination.offset + contact_messages|length, pagination.total]|min }} of {{ pagination.total }} inquiries
+            </span>
+            <div style="display:flex; gap:10px;">
+                {% if pagination.has_prev %}
+                <a class="btn btn-outline" href="{{ url_for('admin.admin_inquiries_page', limit=pagination.limit, offset=pagination.prev_offset) }}">Previous</a>
+                {% endif %}
+                {% if pagination.has_next %}
+                <a class="btn btn-outline" href="{{ url_for('admin.admin_inquiries_page', limit=pagination.limit, offset=pagination.next_offset) }}">Next</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
     </div>
 
     <script nonce="{{ csp_nonce }}">

@@ -44,11 +44,11 @@ print_banner() {
 # Print help message
 show_help() {
     print_banner
-    echo -e "${BOLD}Usage:${NC} ./run.sh [MODE/COMMAND] [OPTIONS]"
+    echo -e "${BOLD}Usage:${NC} ./scripts/run.sh [MODE/COMMAND] [OPTIONS]"
     echo ""
     echo -e "${BOLD}Commands / Modes:${NC}"
     echo -e "  ${GREEN}dev${NC}            Run the Flask development server (Default)"
-    echo -e "  ${GREEN}prod${NC}           Run using Gunicorn WSGI production server"
+    echo -e "  ${GREEN}prod${NC}           Run using Gunicorn WSGI production server (macOS/Linux only)"
     echo -e "  ${GREEN}install${NC}        Setup virtualenv and install dependencies"
     echo -e "  ${GREEN}init-db${NC}        Initialize PostgreSQL database and seed initial catalog"
     echo -e "  ${GREEN}reset-db${NC}       Reset PostgreSQL database (delete & re-seed data)"
@@ -61,10 +61,10 @@ show_help() {
     echo -e "  ${YELLOW}--no-venv${NC}           Skip virtual environment activation"
     echo ""
     echo -e "${BOLD}Examples:${NC}"
-    echo "  ./run.sh                  # Start dev server on port 5000"
-    echo "  ./run.sh dev -p 8080      # Start dev server on port 8080"
-    echo "  ./run.sh prod             # Start production server with Gunicorn"
-    echo "  ./run.sh reset-db         # Reset and seed database"
+    echo "  ./scripts/run.sh                  # Start dev server on port 5000"
+    echo "  ./scripts/run.sh dev -p 8080      # Start dev server on port 8080"
+    echo "  ./scripts/run.sh prod             # Start production server with Gunicorn"
+    echo "  ./scripts/run.sh reset-db         # Reset and seed database"
     echo "---------------------------------------------------------"
 }
 
@@ -313,6 +313,12 @@ case "$MODE" in
         exec $PYTHON_CMD app.py
         ;;
     prod)
+        case "$(uname -s)" in
+            MINGW*|MSYS*|CYGWIN*)
+                log_error "Gunicorn requires POSIX (fcntl) and is not supported natively on Windows. Use 'docker compose up --build' or './scripts/run.sh dev' instead."
+                exit 1
+                ;;
+        esac
         init_db
         check_port "$PORT"
         echo ""

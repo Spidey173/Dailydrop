@@ -223,5 +223,6 @@ def create_app(config_name: Optional[str] = None) -> Flask:
 app = create_app()
 
 if __name__ == "__main__":
+    host = os.environ.get("FLASK_RUN_HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", os.environ.get("FLASK_RUN_PORT", 5000)))
-    app.run(host="0.0.0.0", port=port, debug=app.config.get("DEBUG", True), threaded=True)
+    app.run(host=host, port=port, debug=app.config.get("DEBUG", True), threaded=True)

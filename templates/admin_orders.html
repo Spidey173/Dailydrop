@@ -903,6 +903,21 @@
                     </tbody>
                 </table>
             </div>
+            {% if pagination %}
+            <div class="pagination-controls" style="display:flex; justify-content:space-between; align-items:center; padding:16px 24px; border-top:1px solid var(--card-border);">
+                <span style="font-size:0.85rem; color:var(--text-muted);">
+                    Showing {{ pagination.offset + 1 if pagination.total > 0 else 0 }}–{{ [pagination.offset + all_orders|length, pagination.total]|min }} of {{ pagination.total }} orders
+                </span>
+                <div style="display:flex; gap:10px;">
+                    {% if pagination.has_prev %}
+                    <a class="btn btn-outline" href="{{ url_for('admin.admin_orders_page', limit=pagination.limit, offset=pagination.prev_offset) }}">Previous</a>
+                    {% endif %}
+                    {% if pagination.has_next %}
+                    <a class="btn btn-outline" href="{{ url_for('admin.admin_orders_page', limit=pagination.limit, offset=pagination.next_offset) }}">Next</a>
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
         </div>
     </div>
 

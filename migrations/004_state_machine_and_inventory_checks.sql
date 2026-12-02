@@ -19,6 +19,6 @@ BEGIN
     END IF;
 EXCEPTION
     WHEN OTHERS THEN
-        -- Graceful fallback for non-PostgreSQL / SQLite test engines
+        -- Ignore errors if constraints already exist or cannot be applied idempotently
         NULL;
 END $$;

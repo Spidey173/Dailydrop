@@ -364,3 +364,139 @@ class TestTransactionalOutboxAndAsyncQueue:
 
         assert set_1.isdisjoint(set_2), f"Double-claimed events detected: {set_1 & set_2}"
         assert (set_1 | set_2) == expected, f"Missing or extra claimed events: expected {expected}, got {set_1 | set_2}"
+
+    def test_outbox_claim_retries_locked_query_on_fresh_connection_without_unlocked_fallback(self):
+        """
+        FIX 2 (mutation a): When the first attempt raises OperationalError, claim_pending_events
+        must retry on a fresh DB connection using FOR UPDATE SKIP LOCKED, never falling back
+        to an unlocked SELECT on the same connection.
+        """
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        import psycopg2
+        import core.database as db_mod
+
+        with get_db_connection() as conn:
+            with conn.cursor() as cursor:
+                expected_event_id = OutboxService.record_event(
+                    cursor=cursor,
+                    event_type="ORDER_CREATED",
+                    aggregate_type="order",
+                    aggregate_id=f"retry_claim_{uuid.uuid4().hex[:6]}",
+                    payload={"test": "retry_fresh_conn"},
+                )
+
+        orig_get_db_connection = db_mod.get_db_connection
+        conn_refs = []
+        executed_sql = []
+
+        class _TrackingCursor:
+            def __init__(self, inner, attempt_num):
+                self._inner = inner
+                self._attempt_num = attempt_num
+
+            def __enter__(self):
+                self._inner.__enter__()
+                return self
+
+            def __exit__(self, *args):
+                return self._inner.__exit__(*args)
+
+            def execute(self, sql, params=None):
+                executed_sql.append(sql)
+                if self._attempt_num == 1 and "SELECT" in sql.upper():
+                    raise psycopg2.OperationalError("simulated transient connection drop on attempt 1")
+                return self._inner.execute(sql, params)
+
+            def __getattr__(self, item):
+                return getattr(self._inner, item)
+
+        class _TrackingConn:
+            def __init__(self, inner, attempt_num):
+                self._inner = inner
+                self._attempt_num = attempt_num
+
+            def cursor(self, *args, **kwargs):
+                return _TrackingCursor(self._inner.cursor(*args, **kwargs), self._attempt_num)
+
+            def __getattr__(self, item):
+                return getattr(self._inner, item)
+
+        @contextmanager
+        def _wrapped_get_db_connection():
+            with orig_get_db_connection() as real_conn:
+                conn_refs.append(real_conn)
+                yield _TrackingConn(real_conn, len(conn_refs))
+
+        with patch("core.database.get_db_connection", side_effect=_wrapped_get_db_connection):
+            claimed = OutboxService.claim_pending_events(limit=10)
+
+        assert len(conn_refs) == 2, f"Expected retry on a second fresh connection, got {len(conn_refs)}"
+        assert conn_refs[0] is not conn_refs[1], "Retry must use a fresh DB connection object"
+
+        select_sqls = [sql for sql in executed_sql if "SELECT" in sql.upper()]
+        assert len(select_sqls) == 2, f"Expected exactly 2 SELECT attempts, got {len(select_sqls)}: {select_sqls}"
+        assert all(
+            "FOR UPDATE SKIP LOCKED" in sql.upper() for sql in select_sqls
+        ), f"Unlocked SELECT detected across claim attempts: {select_sqls}"
+        assert [ev["event_id"] for ev in claimed] == [expected_event_id]
+
+    def test_outbox_claim_propagates_error_after_max_attempts_never_returns_empty_or_unlocked(self):
+        """
+        FIX 2 (mutation a): When all claim_pending_events attempts fail with OperationalError,
+        every executed SQL query must contain SKIP LOCKED and the error must propagate rather
+        than returning [] or falling back to an unlocked query.
+        """
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        import psycopg2
+        import core.database as db_mod
+        from core.database import DatabaseError
+
+        orig_get_db_connection = db_mod.get_db_connection
+        conn_refs = []
+        executed_sql = []
+
+        class _AlwaysFailCursor:
+            def __init__(self, inner):
+                self._inner = inner
+
+            def __enter__(self):
+                self._inner.__enter__()
+                return self
+
+            def __exit__(self, *args):
+                return self._inner.__exit__(*args)
+
+            def execute(self, sql, params=None):
+                executed_sql.append(sql)
+                raise psycopg2.OperationalError("persistent outbox query outage")
+
+            def __getattr__(self, item):
+                return getattr(self._inner, item)
+
+        class _AlwaysFailConn:
+            def __init__(self, inner):
+                self._inner = inner
+
+            def cursor(self, *args, **kwargs):
+                return _AlwaysFailCursor(self._inner.cursor(*args, **kwargs))
+
+            def __getattr__(self, item):
+                return getattr(self._inner, item)
+
+        @contextmanager
+        def _failing_get_db_connection():
+            with orig_get_db_connection() as real_conn:
+                conn_refs.append(real_conn)
+                yield _AlwaysFailConn(real_conn)
+
+        with patch("core.database.get_db_connection", side_effect=_failing_get_db_connection):
+            with pytest.raises((psycopg2.OperationalError, DatabaseError)):
+                OutboxService.claim_pending_events(limit=10)
+
+        assert len(conn_refs) == 3
+        assert len(executed_sql) == 3
+        assert all(
+            "FOR UPDATE SKIP LOCKED" in sql.upper() for sql in executed_sql
+        ), f"All executed statements must use FOR UPDATE SKIP LOCKED: {executed_sql}"

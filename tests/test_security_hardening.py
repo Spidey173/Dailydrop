@@ -336,6 +336,26 @@ def test_admin_upload_hardening_size_pil_and_traversal(tmp_path, monkeypatch):
         assert res_fake.status_code == 400
         assert res_fake.get_json()["success"] is False
 
+        # 2b. Valid PNG signature + IHDR + corrupt IDAT CRC (accepted by Image.open(), rejected only by verify()) -> HTTP 400
+        corrupt_png = bytearray(_make_png_bytes())
+        idat_idx = corrupt_png.find(b"IDAT")
+        assert idat_idx != -1
+        idat_len = int.from_bytes(corrupt_png[idat_idx - 4 : idat_idx], "big")
+        corrupt_png[idat_idx + 4 + idat_len] ^= 0xFF
+        res_corrupt = client.post(
+            "/api/v1/admin/products/add",
+            data={
+                "name": "Corrupt CRC PNG",
+                "price": "50.0",
+                "category": "Grocery",
+                "stock": "10",
+                "image_file": (io.BytesIO(bytes(corrupt_png)), "corrupt_crc.png"),
+            },
+            content_type="multipart/form-data",
+        )
+        assert res_corrupt.status_code == 400
+        assert res_corrupt.get_json()["success"] is False
+
         # 3. Valid PNG image -> HTTP 201 and WebP data URL
         res_ok = client.post(
             "/api/v1/admin/products/add",

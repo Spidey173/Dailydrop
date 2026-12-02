@@ -908,3 +908,288 @@ def test_webhook_permanent_insufficient_stock_enqueues_single_refund(client, mon
             )
             rows = cur.fetchall()
     assert len(rows) == 1
+
+
+def test_verify_payment_retry_after_503_succeeds_without_duplicate_order(client, monkeypatch):
+    """V1: retry after transient 503 releases idempotency key, creates 1 order, and subsequent replay returns same order."""
+    import psycopg2
+
+    monkeypatch.setenv("DEMO_PAYMENTS", "true")
+    _, _, user_id = AuthService.register_user("Retry503 User", "retry503@example.com", "Password@1234")
+    with client.session_transaction() as sess:
+        sess["user_id"] = user_id
+        sess["name"] = "Retry503 User"
+        sess["email"] = "retry503@example.com"
+        sess["user_role"] = "customer"
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT product_id, name, price FROM products WHERE stock >= 5 LIMIT 1")
+            prod = cur.fetchone()
+            pid = prod["product_id"] if isinstance(prod, dict) else prod[0]
+            pname = prod["name"] if isinstance(prod, dict) else prod[1]
+            price = float(prod["price"] if isinstance(prod, dict) else prod[2])
+
+    order_id = "order_v1_retry_503_001"
+    pay_id = "pay_v1_retry_503_001"
+    demo_sig = f"demo_auto_verified_{order_id}"
+    total = price if price >= 500.0 else price + 30.0
+    save_pending_order(
+        razorpay_order_id=order_id,
+        user_id=user_id,
+        full_name="Retry503 User",
+        phone_number="9876543210",
+        address="400 Retry Lane",
+        products=[{"product_id": pid, "name": pname, "price": price, "quantity": 1}],
+        total_amount=total,
+    )
+
+    req_payload = {
+        "razorpay_order_id": order_id,
+        "razorpay_payment_id": pay_id,
+        "razorpay_signature": demo_sig,
+    }
+    headers = {"Idempotency-Key": "idem_v1_retry_503_001"}
+
+    # 1. First attempt hits transient DB error -> 503 retryable, releases idempotency key, no refund row
+    with patch(
+        "services.order_persistence_service.OrderPersistenceService.persist_order",
+        side_effect=psycopg2.OperationalError("connection reset"),
+    ):
+        r1 = client.post("/api/verify-payment", json=req_payload, headers=headers)
+    assert r1.status_code == 503
+    assert r1.get_json()["retryable"] is True
+
+    # 2. Client clicks Retry with exact same payload & Idempotency-Key -> 200 and creates 1 order
+    r2 = client.post("/api/verify-payment", json=req_payload, headers=headers)
+    assert r2.status_code == 200
+    d2 = r2.get_json()
+    assert d2["success"] is True
+    created_order_id = d2["order_id"]
+    assert created_order_id is not None
+
+    # 3. Third replay with same payment_id (and even a new Idempotency-Key) returns same order, no duplicate
+    r3 = client.post("/api/verify-payment", json=req_payload, headers={"Idempotency-Key": "idem_v1_retry_503_replay"})
+    assert r3.status_code == 200
+    assert r3.get_json()["order_id"] == created_order_id
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT order_id FROM orders WHERE payment_id = %s", (pay_id,))
+            order_rows = cur.fetchall()
+            cur.execute(
+                "SELECT * FROM outbox_events WHERE event_type = 'REFUND_REQUIRED' AND aggregate_id = %s", (pay_id,)
+            )
+            refund_rows = cur.fetchall()
+    assert len(order_rows) == 1
+    assert refund_rows == []
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "idempotency_acquire",
+        "existing_order_lookup",
+        "get_pending_order",
+        "product_lookup_by_id",
+        "product_lookup_by_name",
+    ],
+)
+def test_verify_payment_transient_error_at_every_pre_order_step_returns_503_no_refund(client, monkeypatch, step):
+    """Transient DB errors at any pre-order verify_payment step must return 503 retryable=True and zero refunds."""
+    from contextlib import contextmanager
+    import psycopg2
+    from repositories.product_repository import clear_product_cache
+
+    monkeypatch.setenv("DEMO_PAYMENTS", "true")
+    _, _, user_id = AuthService.register_user(f"Step_{step}", f"step_{step}@example.com", "Password@1234")
+    with client.session_transaction() as sess:
+        sess["user_id"] = user_id
+        sess["name"] = f"Step_{step}"
+        sess["email"] = f"step_{step}@example.com"
+        sess["user_role"] = "customer"
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT product_id, name, price FROM products WHERE stock >= 5 LIMIT 1")
+            prod = cur.fetchone()
+            pid = prod["product_id"] if isinstance(prod, dict) else prod[0]
+            pname = prod["name"] if isinstance(prod, dict) else prod[1]
+            price = float(prod["price"] if isinstance(prod, dict) else prod[2])
+
+    order_id = f"order_f1_{step}"
+    pay_id = f"pay_f1_{step}"
+    demo_sig = f"demo_auto_verified_{order_id}"
+    total = price if price >= 500.0 else price + 30.0
+
+    # Omit price from snapshot on product_lookup cases so verify_payment exercises live catalog lookup
+    if step == "product_lookup_by_id":
+        snap_products = [{"product_id": pid, "name": pname, "quantity": 1}]
+    elif step == "product_lookup_by_name":
+        snap_products = [{"name": pname, "quantity": 1}]
+    else:
+        snap_products = [{"product_id": pid, "name": pname, "price": price, "quantity": 1}]
+
+    save_pending_order(
+        razorpay_order_id=order_id,
+        user_id=user_id,
+        full_name=f"Step_{step}",
+        phone_number="9876543210",
+        address="500 Resilience Way",
+        products=snap_products,
+        total_amount=total,
+    )
+    clear_product_cache()
+
+    req_payload = {
+        "razorpay_order_id": order_id,
+        "razorpay_payment_id": pay_id,
+        "razorpay_signature": demo_sig,
+    }
+    headers = {"Idempotency-Key": f"idem_f1_{step}"}
+
+    class _FailingCursor:
+        def __init__(self, inner, fail_on_substring):
+            self._inner = inner
+            self._fail_on = fail_on_substring
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._inner.__exit__(*args)
+
+        def execute(self, sql, params=None):
+            if self._fail_on in sql:
+                raise psycopg2.OperationalError(f"simulated transient outage on {self._fail_on}")
+            return self._inner.execute(sql, params)
+
+        def __getattr__(self, item):
+            return getattr(self._inner, item)
+
+    class _FailingConn:
+        def __init__(self, inner, fail_on_substring):
+            self._inner = inner
+            self._fail_on = fail_on_substring
+
+        def cursor(self, *args, **kwargs):
+            return _FailingCursor(self._inner.cursor(*args, **kwargs), self._fail_on)
+
+        def __getattr__(self, item):
+            return getattr(self._inner, item)
+
+    if step == "idempotency_acquire":
+        with patch(
+            "services.idempotency_service.IdempotencyService.acquire",
+            side_effect=psycopg2.OperationalError("simulated transient idempotency outage"),
+        ):
+            res = client.post("/api/verify-payment", json=req_payload, headers=headers)
+    elif step in ("existing_order_lookup", "get_pending_order"):
+        target_sql = "FROM orders" if step == "existing_order_lookup" else "FROM pending_orders"
+
+        @contextmanager
+        def _failing_order_conn():
+            with get_db_connection() as real_conn:
+                yield _FailingConn(real_conn, target_sql)
+
+        with patch("repositories.order_repository.get_db_connection", side_effect=_failing_order_conn):
+            res = client.post("/api/verify-payment", json=req_payload, headers=headers)
+    else:
+
+        @contextmanager
+        def _failing_product_conn():
+            with get_db_connection() as real_conn:
+                yield _FailingConn(real_conn, "FROM products")
+
+        with patch("repositories.product_repository.get_db_connection", side_effect=_failing_product_conn):
+            res = client.post("/api/verify-payment", json=req_payload, headers=headers)
+
+    assert res.status_code == 503
+    body = res.get_json()
+    assert body["success"] is False
+    assert body["status"] == "retry"
+    assert body["retryable"] is True
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT * FROM outbox_events WHERE event_type = 'REFUND_REQUIRED'")
+            rows = cur.fetchall()
+    assert rows == []
+
+
+@pytest.mark.parametrize("step", ["confirm_existing_webhook_order", "get_pending_order"])
+def test_webhook_transient_error_at_pre_order_lookups_returns_500_no_refund(client, monkeypatch, step):
+    """Webhook transient DB errors during existing-order or pending-order lookup must return 500 with no refund row."""
+    from contextlib import contextmanager
+    import psycopg2
+    from core.config import Config
+
+    secret = f"wh_secret_f1_{step}"
+    monkeypatch.setattr(Config, "RAZORPAY_WEBHOOK_SECRET", secret)
+
+    _, _, user_id = AuthService.register_user(f"WH_{step}", f"wh_{step}@example.com", "Password@1234")
+    order_id = f"order_wh_f1_{step}"
+    pay_id = f"pay_wh_f1_{step}"
+    save_pending_order(
+        razorpay_order_id=order_id,
+        user_id=user_id,
+        full_name=f"WH_{step}",
+        phone_number="9876543210",
+        address="501 Webhook Way",
+        products=[{"product_id": 1, "name": "Item", "price": 100.0, "quantity": 1}],
+        total_amount=130.0,
+    )
+
+    event = {
+        "event": "payment.captured",
+        "payload": {"payment": {"entity": {"id": pay_id, "order_id": order_id, "amount": 13000}}},
+    }
+    target_sql = "FROM orders" if step == "confirm_existing_webhook_order" else "FROM pending_orders"
+
+    class _FailingCursor:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._inner.__exit__(*args)
+
+        def execute(self, sql, params=None):
+            if target_sql in sql:
+                raise psycopg2.OperationalError(f"simulated webhook transient error on {target_sql}")
+            return self._inner.execute(sql, params)
+
+        def __getattr__(self, item):
+            return getattr(self._inner, item)
+
+    class _FailingConn:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def cursor(self, *args, **kwargs):
+            return _FailingCursor(self._inner.cursor(*args, **kwargs))
+
+        def __getattr__(self, item):
+            return getattr(self._inner, item)
+
+    @contextmanager
+    def _failing_order_conn():
+        with get_db_connection() as real_conn:
+            yield _FailingConn(real_conn)
+
+    with patch("repositories.order_repository.get_db_connection", side_effect=_failing_order_conn):
+        res = _signed_webhook_post(client, secret, event)
+
+    assert res.status_code == 500
+    body = res.get_json()
+    assert body["retryable"] is True
+
+    with get_db_connection() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT * FROM outbox_events WHERE event_type = 'REFUND_REQUIRED'")
+            rows = cur.fetchall()
+    assert rows == []

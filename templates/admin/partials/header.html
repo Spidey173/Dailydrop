@@ -30,6 +30,6 @@
             </button>
             <button class="tab-btn" id="tabBtnInquiries" data-action="switch-admin-tab" data-tab="inquiries">
                 <i class="fa-solid fa-envelope-open-text"></i> Customer Inquiries
-                <span class="tab-badge" id="inquiriesBadge">{{ contact_messages|default([])|length }}</span>
+                <span class="tab-badge" id="inquiriesBadge">{{ total_inquiries if total_inquiries is defined else contact_messages|default([])|length }}</span>
             </button>
         </div>

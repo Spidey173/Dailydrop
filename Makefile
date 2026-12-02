@@ -1,4 +1,4 @@
-.PHONY: run worker migrate seed test lint format audit ci
+.PHONY: run worker relay migrate seed test test-js lint format audit ci
 
 PYTHON ?= python3
 
@@ -8,6 +8,9 @@ run:
 worker:
 	$(PYTHON) worker.py
 
+relay:
+	$(PYTHON) outbox_relay.py
+
 migrate:
 	$(PYTHON) -m migrations.runner
 
@@ -16,6 +19,9 @@ seed:
 
 test:
 	$(PYTHON) -m pytest -v --cov --cov-report=term-missing --cov-fail-under=67
+
+test-js:
+	node --test tests/js/*.test.mjs
 
 lint:
 	ruff check .
@@ -29,4 +35,4 @@ format:
 	black .
 	ruff check --fix .
 
-ci: lint audit test
+ci: lint audit test-js test

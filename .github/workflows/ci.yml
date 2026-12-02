@@ -43,6 +43,10 @@ jobs:
         run: |
           pip-audit -r requirements.txt
 
+      - name: Run JavaScript Unit Tests (Node)
+        run: |
+          node --test tests/js/*.test.mjs
+
       - name: Run Test Suite (Real PostgreSQL 16 & Redis 7 via Testcontainers)
         run: |
           pytest -v --color=yes --cov --cov-report=term-missing --cov-fail-under=67
