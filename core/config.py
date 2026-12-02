@@ -92,7 +92,9 @@ class Config:
     # File uploads
     UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", "static/uploads")
     MAX_FILE_SIZE = 5 * 1024 * 1024  # 5MB
+    MAX_CONTENT_LENGTH = MAX_FILE_SIZE
     ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+    ALLOWED_IMAGE_MIMES = {"image/png", "image/jpeg", "image/webp"}
     DISABLE_FILE_UPLOADS = os.getenv("DISABLE_FILE_UPLOADS", "false").lower() in ("true", "1", "yes")
 
     # Razorpay Payment Gateway (Loaded securely from environment variables)

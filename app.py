@@ -110,6 +110,14 @@ def create_app(config_name: Optional[str] = None) -> Flask:
         flash("Your form session expired. Please try logging in again.", "error")
         return redirect(request.referrer or url_for("auth.login"))
 
+    @app.errorhandler(413)
+    def request_entity_too_large(e):
+        """Handle oversized file uploads exceeding MAX_CONTENT_LENGTH / MAX_FILE_SIZE."""
+        max_mb = max(1, int(app.config.get("MAX_FILE_SIZE", 5 * 1024 * 1024)) // (1024 * 1024))
+        msg = f"Uploaded file is too large. Maximum allowed size is {max_mb} MB."
+        logger.warning(f"413 Request Entity Too Large: {e}")
+        return {"success": False, "error": msg, "message": msg}, 413
+
     @app.errorhandler(429)
     def ratelimit_handler(e):
         """Handle rate limit error smoothly."""

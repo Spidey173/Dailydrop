@@ -240,6 +240,103 @@ def test_admin_upload_rejects_dangerous_extensions(admin_client):
     assert "Invalid image format" in res_html.get_json()["error"]
 
 
+def test_admin_upload_hardening_size_pil_and_traversal(tmp_path, monkeypatch):
+    """F7: oversize -> 413; text renamed .png -> 400; valid image -> success; path-traversal filename -> sanitized."""
+    from PIL import Image
+    from services.product_service import ProductService
+    import blueprints.admin as admin_mod
+
+    app = create_app("testing")
+    app.config["WTF_CSRF_ENABLED"] = False
+    app.config["DISABLE_FILE_UPLOADS"] = False
+    app.static_folder = str(tmp_path)
+
+    monkeypatch.setattr(
+        ProductService,
+        "create_product",
+        staticmethod(lambda **kw: (True, "Product created", 9999)),
+    )
+    monkeypatch.setattr(admin_mod, "clear_product_cache", lambda *a, **kw: None)
+
+    def _make_png_bytes() -> bytes:
+        buf = io.BytesIO()
+        Image.new("RGB", (16, 16), color=(16, 185, 129)).save(buf, format="PNG")
+        return buf.getvalue()
+
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["user_id"] = 1
+            sess["name"] = "Admin User"
+            sess["email"] = "admin_dailydrop@gmail.com"
+            sess["user_role"] = "admin"
+
+        # 1. Oversize file (> 5 MB) -> HTTP 413 with JSON error
+        oversized = io.BytesIO(b"\x89PNG\r\n\x1a\n" + b"0" * (5 * 1024 * 1024 + 1024))
+        res_413 = client.post(
+            "/api/v1/admin/products/add",
+            data={
+                "name": "Huge Image",
+                "price": "50.0",
+                "category": "Grocery",
+                "stock": "10",
+                "image_file": (oversized, "huge.png"),
+            },
+            content_type="multipart/form-data",
+        )
+        assert res_413.status_code == 413
+        assert res_413.get_json()["success"] is False
+
+        # 2. Text file renamed .png -> HTTP 400 (PIL verify rejects it; no raw base64 fallback)
+        fake_png = io.BytesIO(b"this is plain text masquerading as a png")
+        res_fake = client.post(
+            "/api/v1/admin/products/add",
+            data={
+                "name": "Fake PNG",
+                "price": "50.0",
+                "category": "Grocery",
+                "stock": "10",
+                "image_file": (fake_png, "not_an_image.png"),
+            },
+            content_type="multipart/form-data",
+        )
+        assert res_fake.status_code == 400
+        assert res_fake.get_json()["success"] is False
+
+        # 3. Valid PNG image -> HTTP 201 and WebP data URL
+        res_ok = client.post(
+            "/api/v1/admin/products/add",
+            data={
+                "name": "Valid Produce",
+                "price": "50.0",
+                "category": "Grocery",
+                "stock": "10",
+                "image_file": (io.BytesIO(_make_png_bytes()), "apple.png"),
+            },
+            content_type="multipart/form-data",
+        )
+        assert res_ok.status_code == 201
+        assert res_ok.get_json()["image_path"].startswith("data:image/webp;base64,")
+
+        # 4. Path-traversal filename -> sanitized inside uploads/ directory only
+        res_trav = client.post(
+            "/api/v1/admin/products/add",
+            data={
+                "name": "Traversal Test",
+                "price": "50.0",
+                "category": "Grocery",
+                "stock": "10",
+                "image_file": (io.BytesIO(_make_png_bytes()), "../../evil_escape.png"),
+            },
+            content_type="multipart/form-data",
+        )
+        assert res_trav.status_code == 201
+        uploads_dir = tmp_path / "uploads"
+        saved_files = list(uploads_dir.iterdir())
+        assert len(saved_files) == 2
+        assert all(f.parent == uploads_dir and ".." not in f.name for f in saved_files)
+        assert not (tmp_path / "evil_escape.webp").exists()
+
+
 # =========================================================================
 # 5. Terminal Order State Transition Enforcement
 # =========================================================================

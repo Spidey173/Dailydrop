@@ -2,10 +2,13 @@
 Admin blueprint managing dashboard analytics, customer order management, and product catalog controls.
 """
 
+import base64
+import io
 import os
 import logging
-from datetime import datetime
+import uuid
 from flask import Blueprint, render_template, request, jsonify, current_app
+from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
 from services.product_service import ProductService
@@ -231,39 +234,53 @@ def api_update_product_stock(product_id: int):
     return jsonify({"success": False, "error": message}), 400
 
 
-import io
-import base64
-
-
 def process_and_persist_image(file_storage) -> str:
     """
-    Process an uploaded image file, optimize and downsample it for web delivery,
-    and convert to a compact Base64 Data URL (WebP) for permanent storage
-    in PostgreSQL that persists across all environments, deployments, and restarts.
-    Also saves a local backup copy in static/uploads if running locally.
+    Validate, sanitize, and optimize an uploaded image file:
+      1. Enforces extension and MIME type allowlists (PNG/JPEG/WEBP).
+      2. Enforces Config.MAX_FILE_SIZE (raises HTTP 413 RequestEntityTooLarge).
+      3. Verifies actual image integrity with Pillow Image.open() + verify() (raises ValueError -> 400).
+      4. Re-encodes to WebP Data URL for PostgreSQL persistence and writes any local disk
+         backup using a UUID + secure_filename safe path (no user-controlled paths).
     """
     if not file_storage or not getattr(file_storage, "filename", None):
         return ""
 
-    raw_filename = file_storage.filename
+    raw_filename = os.path.basename(str(file_storage.filename))
     ext = os.path.splitext(raw_filename)[1].lower()
     allowed_exts = current_app.config.get("ALLOWED_IMAGE_EXTENSIONS", {".png", ".jpg", ".jpeg", ".webp"})
     if ext not in allowed_exts:
         raise ValueError(f"Invalid image format '{ext}'. Allowed formats: {', '.join(sorted(allowed_exts))}")
 
+    allowed_mimes = current_app.config.get("ALLOWED_IMAGE_MIMES", {"image/png", "image/jpeg", "image/webp"})
+    mimetype = (getattr(file_storage, "mimetype", None) or "").split(";")[0].strip().lower()
+    if mimetype and mimetype not in allowed_mimes:
+        raise ValueError(f"Invalid image MIME type '{mimetype}'. Allowed types: {', '.join(sorted(allowed_mimes))}")
+
+    max_size = int(current_app.config.get("MAX_FILE_SIZE", 5 * 1024 * 1024))
+    file_bytes = file_storage.read(max_size + 1)
+    if not file_bytes:
+        return ""
+    if len(file_bytes) > max_size:
+        raise RequestEntityTooLarge(f"Uploaded file exceeds maximum allowed size of {max_size // (1024 * 1024)} MB.")
+
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    # 1. Structurally verify image integrity before decoding pixels
     try:
-        file_bytes = file_storage.read()
-        if not file_bytes:
-            return ""
+        with Image.open(io.BytesIO(file_bytes)) as verify_img:
+            verify_img.verify()
+            detected_format = (verify_img.format or "").upper()
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise ValueError("Invalid or corrupted image file.") from exc
 
-        # Try optimizing with PIL if installed
-        try:
-            from PIL import Image, ImageOps
+    if detected_format not in {"PNG", "JPEG", "WEBP"}:
+        raise ValueError(f"Unsupported image format '{detected_format}'. Allowed formats: PNG, JPEG, WEBP.")
 
-            img = Image.open(io.BytesIO(file_bytes))
+    # 2. Re-open verified image, normalize orientation, downsample, and transcode to WebP
+    try:
+        with Image.open(io.BytesIO(file_bytes)) as img:
             img = ImageOps.exif_transpose(img)
-
-            # Downsample to max 600x600 for optimal product display
             img.thumbnail((600, 600), Image.Resampling.LANCZOS)
 
             buffer = io.BytesIO()
@@ -274,43 +291,31 @@ def process_and_persist_image(file_storage) -> str:
                 img.save(buffer, format="WEBP", quality=82, method=6)
 
             compressed_bytes = buffer.getvalue()
-            b64_str = base64.b64encode(compressed_bytes).decode("utf-8")
-            data_url = f"data:image/webp;base64,{b64_str}"
-        except ImportError:
-            # Safe fallback if Pillow is not installed in the runtime environment
-            b64_str = base64.b64encode(file_bytes).decode("utf-8")
-            mime = "image/jpeg" if ext in (".jpg", ".jpeg") else f'image/{ext.lstrip(".")}'
-            data_url = f"data:{mime};base64,{b64_str}"
-            compressed_bytes = file_bytes
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise ValueError("Failed to decode or process image file.") from exc
 
-        # If uploads are permitted, also save a local backup copy
-        if not current_app.config.get("DISABLE_FILE_UPLOADS", False):
-            try:
-                clean_base = secure_filename(os.path.splitext(raw_filename)[0]) or "uploaded_image"
-                timestamp = int(datetime.now().timestamp())
-                filename = (
-                    f"{timestamp}_{clean_base}.webp"
-                    if data_url.startswith("data:image/webp")
-                    else f"{timestamp}_{clean_base}{ext}"
-                )
-                uploads_dir = os.path.join(current_app.static_folder or "static", "uploads")
-                os.makedirs(uploads_dir, exist_ok=True)
-                with open(os.path.join(uploads_dir, filename), "wb") as f:
-                    f.write(compressed_bytes)
-            except Exception as backup_err:
-                logger.warning(f"Could not save local disk backup: {backup_err}")
+    b64_str = base64.b64encode(compressed_bytes).decode("utf-8")
+    data_url = f"data:image/webp;base64,{b64_str}"
 
-        return data_url
-    except Exception as e:
-        logger.error(f"Image processing error: {e}. Falling back to raw base64 encode.")
+    # 3. Optional local backup copy using strictly sanitized UUID + secure_filename
+    if not current_app.config.get("DISABLE_FILE_UPLOADS", False):
         try:
-            file_storage.seek(0)
-            raw_b64 = base64.b64encode(file_storage.read()).decode("utf-8")
-            mime = "image/jpeg" if ext in (".jpg", ".jpeg") else f'image/{ext.lstrip(".")}'
-            return f"data:{mime};base64,{raw_b64}"
-        except Exception as fallback_err:
-            logger.error(f"Fallback base64 encode error: {fallback_err}")
+            stem = os.path.splitext(raw_filename)[0]
+            clean_base = secure_filename(stem)[:60] or "uploaded_image"
+            filename = f"{uuid.uuid4().hex}_{clean_base}.webp"
+            uploads_dir = os.path.realpath(os.path.join(current_app.static_folder or "static", "uploads"))
+            os.makedirs(uploads_dir, exist_ok=True)
+            dest_path = os.path.realpath(os.path.join(uploads_dir, filename))
+            if not dest_path.startswith(uploads_dir + os.sep):
+                raise ValueError("Invalid upload destination path.")
+            with open(dest_path, "wb") as f:
+                f.write(compressed_bytes)
+        except ValueError:
             raise
+        except Exception as backup_err:
+            logger.warning(f"Could not save local disk backup: {backup_err}")
+
+    return data_url
 
 
 @admin_bp.route("/api/v1/admin/products/add", methods=["POST"], endpoint="api_add_product")
@@ -391,6 +396,8 @@ def api_add_product():
                 201,
             )
         return jsonify({"success": False, "error": message}), 400
+    except RequestEntityTooLarge:
+        raise
     except ValueError as ve:
         return jsonify({"success": False, "error": str(ve)}), 400
     except Exception as e:
@@ -441,6 +448,8 @@ def api_edit_product(product_id: int):
                 200,
             )
         return jsonify({"success": False, "error": message}), 400
+    except RequestEntityTooLarge:
+        raise
     except ValueError as ve:
         return jsonify({"success": False, "error": str(ve)}), 400
     except Exception as e:
