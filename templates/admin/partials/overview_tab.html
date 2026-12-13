@@ -87,7 +87,7 @@
                         </span>
                     </div>
                     <span class="playbook-badge">
-                        <i class="fa-solid fa-lightbulb"></i> 4 Growth Levers
+                        <i class="fa-solid fa-lightbulb"></i> 3 Growth Levers
                     </span>
                 </div>
 
@@ -117,30 +117,7 @@
                         </div>
                     </div>
 
-                    <!-- Action 2: Transactional Outbox Health -->
-                    <div class="playbook-card action-card-clickable" data-action="scroll-to-element" data-target="hubOperationsBanner" title="Click to view operations banner">
-                        <div class="playbook-top">
-                            <div class="playbook-icon">
-                                <i class="fa-solid fa-stopwatch" style="color: #FF6B4A;"></i>
-                            </div>
-                            <span class="playbook-badge accent">Outbox Queue</span>
-                        </div>
-                        <div class="playbook-title">Transactional Outbox Relay</div>
-                        <div class="playbook-metric">{{ overview.pending_outbox_count|default(0)|int }} Pending Events</div>
-                        <div class="playbook-desc">
-                            Async event relay status with dead-letter tracking for order and refund notifications.
-                        </div>
-                        <div class="playbook-footer">
-                            <span class="playbook-tag">
-                                <i class="fa-solid fa-triangle-exclamation"></i> {{ overview.dead_letter_outbox_count|default(0)|int }} Dead-Letter
-                            </span>
-                            <button type="button" class="playbook-cta-btn" data-action="scroll-to-element" data-target="hubOperationsBanner" data-stop-propagation="true">
-                                <i class="fa-solid fa-truck-fast"></i> Inspect Status &rarr;
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Action 3: Inventory Health -->
+                    <!-- Action 2: Inventory Health -->
                     <div class="playbook-card action-card-clickable" data-action="switch-tab" data-tab="tabCatalog" title="Click to inspect catalog inventory">
                         <div class="playbook-top">
                             <div class="playbook-icon">
@@ -165,7 +142,7 @@
                         </div>
                     </div>
 
-                    <!-- Action 4: Basket Bundling -->
+                    <!-- Action 3: Basket Bundling -->
                     <div class="playbook-card action-card-clickable" data-action="scroll-to-element" data-target="marketBasketCard" title="Click to inspect co-purchase table">
                         <div class="playbook-top">
                             <div class="playbook-icon">
@@ -197,38 +174,6 @@
                             </button>
                         </div>
                     </div>
-                </div>
-            </div>
-
-            <!-- Quick-Commerce Operations & Hub SLA Strip -->
-            <div class="ops-telemetry-banner" id="hubOperationsBanner">
-                <div class="ops-left">
-                    <span class="sla-gauge-badge">
-                        <i class="fa-solid fa-gauge-high"></i> LIVE REDIS TELEMETRY
-                    </span>
-                    <div>
-                        <strong style="color: #FFFFFF; font-size: 0.92rem;">Operations &amp; Outbox Telemetry</strong>
-                        <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 1px;">
-                            Pending outbox: {{ overview.pending_outbox_count|default(0)|int }} &middot; Dead-letter: {{ overview.dead_letter_outbox_count|default(0)|int }}
-                        </div>
-                    </div>
-                </div>
-                <div class="ops-hubs">
-                    {% for hub in city_sla %}
-                    <span class="hub-pill">
-                        {{ hub.city }}: <strong>{{ "{:,}".format(hub.orders) }} orders</strong> (<span class="hub-sla">{{ hub.sla_pct }}%</span> on-time)
-                    </span>
-                    {% else %}
-                    <span class="hub-pill">No city-level hub breakdown recorded yet.</span>
-                    {% endfor %}
-                </div>
-                <div class="ops-actions" style="display: flex; align-items: center; gap: 8px;">
-                    <span class="live-traffic-badge" title="1-minute Redis request pulse endpoint">
-                        <span class="pulse-dot"></span> Traffic Pulse: READY
-                    </span>
-                    <button class="btn btn-traffic" id="trafficPulseBtn" data-action="trigger-traffic-pulse" title="Check live 1-minute request pulse from Redis">
-                        <i class="fa-solid fa-bolt"></i> <span>Check Traffic Pulse</span>
-                    </button>
                 </div>
             </div>
 

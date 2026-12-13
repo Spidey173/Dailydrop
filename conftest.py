@@ -1,9 +1,9 @@
 """
 Pytest configuration and async fixtures for DailyDrop FastAPI test suite.
 
-Runs against real PostgreSQL 16 and Redis:
-- Uses `TEST_DATABASE_URL` and `TEST_REDIS_URL` when provided (local or CI services).
-- Falls back to Testcontainers (Postgres + Redis) automatically when env vars are unset.
+Runs against real PostgreSQL 16:
+- Uses `TEST_DATABASE_URL` when provided (local or CI services).
+- Falls back to Testcontainers (Postgres) automatically when env vars are unset.
 """
 
 from __future__ import annotations
@@ -25,23 +25,18 @@ from app.core.config import Settings, clear_settings_cache
 from app.core.database import db_manager
 from app.core.security import create_access_token, hash_password
 from app.dependencies.rate_limit import clear_memory_rate_limits
-from app.integrations.razorpay import razorpay_client
-from app.integrations.redis import redis_manager
 from app.main import create_app
 from app.models.product import Product
 from app.models.user import User
 
 _TEST_SECRET_KEY = "test-super-secret-key-for-dailydrop-at-least-32-chars"
 _TEST_JWT_SECRET = "test-jwt-signing-key-for-dailydrop-at-least-32-chars"
-_TEST_RZP_SECRET = "test_razorpay_key_secret_123456"
-_TEST_WEBHOOK_SECRET = "test_razorpay_webhook_secret_987654"
 
 
 @pytest.fixture(scope="session")
 def test_infra_urls() -> Dict[str, str]:
-    """Provide PostgreSQL and Redis URLs, running Alembic upgrade head once per session."""
+    """Provide PostgreSQL URL, running Alembic upgrade head once per session."""
     db_url = os.environ.get("TEST_DATABASE_URL", "").strip()
-    redis_url = os.environ.get("TEST_REDIS_URL", "").strip()
 
     containers: List[Any] = []
     if not db_url:
@@ -52,14 +47,6 @@ def test_infra_urls() -> Dict[str, str]:
         containers.append(pg)
         db_url = pg.get_connection_url().replace("postgresql+psycopg2://", "postgresql://")
 
-    if not redis_url:
-        from testcontainers.redis import RedisContainer
-
-        rc = RedisContainer("redis:7-alpine")
-        rc.start()
-        containers.append(rc)
-        redis_url = f"redis://{rc.get_container_host_ip()}:{rc.get_exposed_port(6379)}/0"
-
     # Run Alembic migrations against the test database
     env = os.environ.copy()
     env["DATABASE_URL"] = db_url
@@ -69,7 +56,7 @@ def test_infra_urls() -> Dict[str, str]:
         env=env,
     )
 
-    yield {"database_url": db_url, "redis_url": redis_url}
+    yield {"database_url": db_url}
 
     for container in containers:
         try:
@@ -83,13 +70,8 @@ def test_settings(test_infra_urls: Dict[str, str]) -> Settings:
     os.environ["APP_ENV"] = "testing"
     os.environ["TESTING"] = "true"
     os.environ["DATABASE_URL"] = test_infra_urls["database_url"]
-    os.environ["REDIS_URL"] = test_infra_urls["redis_url"]
     os.environ["SECRET_KEY"] = _TEST_SECRET_KEY
     os.environ["JWT_SECRET_KEY"] = _TEST_JWT_SECRET
-    os.environ["RAZORPAY_KEY_ID"] = "rzp_test_key_id"
-    os.environ["RAZORPAY_KEY_SECRET"] = _TEST_RZP_SECRET
-    os.environ["RAZORPAY_WEBHOOK_SECRET"] = _TEST_WEBHOOK_SECRET
-    os.environ["DEMO_PAYMENTS"] = "false"
     os.environ["RATE_LIMIT_ENABLED"] = "false"
     clear_settings_cache()
     return Settings()
@@ -97,31 +79,25 @@ def test_settings(test_infra_urls: Dict[str, str]) -> Settings:
 
 @pytest_asyncio.fixture(scope="function")
 async def app_instance(test_settings: Settings):
-    """Initialize fresh FastAPI app, async DB engine, Redis client, and clean tables per test."""
+    """Initialize fresh FastAPI app, async DB engine, and clean tables per test."""
     db_manager.init(test_settings, use_null_pool=True)
-    await redis_manager.init(test_settings)
-    razorpay_client.init(test_settings)
 
-    # Clean all tables and Redis state before each test
+    # Clean all tables before each test
     async with db_manager.session_factory() as session:
         await session.execute(
             text(
-                "TRUNCATE TABLE idempotency_keys, refresh_tokens, outbox_events, "
-                "contact_messages, wishlist, pending_orders, order_items, orders, "
+                "TRUNCATE TABLE idempotency_keys, "
+                "contact_messages, wishlist, order_items, orders, "
                 "products, users RESTART IDENTITY CASCADE"
             )
         )
         await session.commit()
 
-    if redis_manager.client is not None:
-        await redis_manager.client.flushdb()
     clear_memory_rate_limits()
 
     application = create_app(test_settings)
     yield application
 
-    await razorpay_client.close()
-    await redis_manager.close()
     await db_manager.dispose()
 
 
@@ -240,5 +216,4 @@ async def seeded_products(app_instance) -> List[Product]:
         await session.commit()
         for p in items:
             await session.refresh(p)
-            await redis_manager.set_stock(p.product_id, p.stock)
     return items

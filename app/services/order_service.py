@@ -5,7 +5,7 @@ Preserves:
 - Strict ownership checks (users can only inspect/cancel their own orders; admins can inspect all).
 - Forward-only order state machine (`VALID_TRANSITIONS`) with `FOR UPDATE` row locking to prevent
   backward transitions and concurrent double-stock-restoration on cancellation.
-- Automatic atomic stock restoration (PostgreSQL + Redis) when an order is cancelled.
+- Automatic atomic PostgreSQL stock restoration when an order is cancelled.
 - Live delivery progress calculation and delivery-sync completion.
 """
 
@@ -18,10 +18,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AuthorizationError, ConflictError, NotFoundError, ValidationError
-from app.integrations.redis import redis_manager
 from app.models.order import Order
 from app.repositories.order_repo import OrderRepository
-from app.repositories.outbox_repo import OutboxRepository
 from app.services.inventory_service import InventoryService
 
 VALID_ORDER_STATUSES = {
@@ -111,7 +109,6 @@ class OrderService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.order_repo = OrderRepository(session)
-        self.outbox_repo = OutboxRepository(session)
         self.inventory_service = InventoryService(session)
 
     async def get_order(
@@ -194,8 +191,6 @@ class OrderService:
         assert updated is not None
 
         # Restore PostgreSQL stock atomically inside the transaction when cancelling
-        restore_pairs: list[tuple[int, int]] = []
-        restored_pids: list[int] = []
         if new_status == "Cancelled" and previous_status != "Cancelled":
             restore_pairs = [
                 (item.product_id, item.quantity)
@@ -203,27 +198,9 @@ class OrderService:
                 if item.product_id is not None
             ]
             if restore_pairs:
-                restored_map = await self.inventory_service.restore_stock(restore_pairs)
-                restored_pids = list(restored_map.keys())
+                await self.inventory_service.restore_stock(restore_pairs)
 
-        await self.outbox_repo.enqueue_event(
-            event_type="ORDER_STATUS_UPDATED",
-            aggregate_type="Order",
-            aggregate_id=str(order_id),
-            payload={
-                "order_id": order_id,
-                "previous_status": previous_status,
-                "new_status": new_status,
-            },
-        )
         await self.session.commit()
-
-        # Sync Redis stock atomically and invalidate caches only after DB commit
-        if restore_pairs:
-            await self.inventory_service.restore_redis_stock(restore_pairs)
-        if restored_pids:
-            await self.inventory_service.invalidate_catalog_cache(restored_pids)
-        await redis_manager.invalidate_analytics()
         return updated
 
     async def cancel_user_order(

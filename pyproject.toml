@@ -47,4 +47,3 @@ addopts = "-v --tb=short"
 
 [tool.coverage.run]
 concurrency = ["greenlet", "thread"]
-omit = ["app/tasks/outbox_worker.py"]

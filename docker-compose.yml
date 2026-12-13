@@ -16,27 +16,11 @@ services:
       timeout: 5s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
   api:
     build: .
     restart: unless-stopped
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     env_file:
       - .env
@@ -44,7 +28,6 @@ services:
       APP_ENV: ${APP_ENV:-development}
       PORT: 8000
       DATABASE_URL: postgresql://${POSTGRES_USER:-dailydrop}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-dailydrop}
-      REDIS_URL: redis://redis:6379/0
     ports:
       - "8000:8000"
     healthcheck:
@@ -53,22 +36,5 @@ services:
       timeout: 5s
       retries: 5
 
-  outbox-worker:
-    build: .
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    env_file:
-      - .env
-    environment:
-      APP_ENV: ${APP_ENV:-development}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-dailydrop}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-dailydrop}
-      REDIS_URL: redis://redis:6379/0
-    command: ["python", "-m", "app.tasks.outbox_worker"]
-
 volumes:
   postgres_data:
-  redis_data:

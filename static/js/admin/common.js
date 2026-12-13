@@ -176,37 +176,6 @@ function getAdminStats() {
 
 
 
-        // Check Live 1-Minute Redis Traffic Pulse
-        async function triggerTrafficPulse(btn) {
-            if (!btn) btn = document.getElementById('trafficPulseBtn');
-            const originalHtml = btn ? btn.innerHTML : '';
-            if (btn) {
-                btn.disabled = true;
-                btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Checking...</span>`;
-            }
-
-            try {
-                const res = await csrfFetch('/api/v1/admin/traffic/pulse', {
-                    method: 'GET',
-                });
-                const data = await res.json();
-                if (data.success) {
-                    const rpm = Number(data.active_requests_1m || 0);
-                    showToast(`Live traffic pulse: ${rpm} active request${rpm === 1 ? '' : 's'} in the last minute`);
-                } else {
-                    showToast(data.error || 'Failed to read traffic pulse', true);
-                }
-            } catch (err) {
-                console.error('Traffic pulse error:', err);
-                showToast('Network error reading traffic pulse', true);
-            } finally {
-                if (btn) {
-                    btn.disabled = false;
-                    btn.innerHTML = originalHtml;
-                }
-            }
-        }
-
         // Toast Helper
         function showToast(msg, isError = false) {
             const container = document.getElementById('toastContainer');

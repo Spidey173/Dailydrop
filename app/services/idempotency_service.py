@@ -2,8 +2,7 @@
 PostgreSQL-Backed Asynchronous Idempotency Service with Cross-User Isolation.
 
 - Stores idempotency keys in PostgreSQL (`idempotency_keys` table) so multi-worker
-  Gunicorn deployments share a single consistent lock and replay store even when
-  Redis is unavailable.
+  Gunicorn deployments share a single consistent lock and replay store.
 - Supports persisting the `COMPLETED` state inside the caller's active database
   transaction alongside `create_order_with_items`, eliminating crash-window duplicates.
 - Enforces strict cross-user isolation: a key owned by user A returns 409 Conflict

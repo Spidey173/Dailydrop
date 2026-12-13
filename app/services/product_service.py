@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundError, PayloadTooLargeError, ValidationError
-from app.integrations.redis import redis_manager
 from app.models.product import Product
 from app.repositories.product_repo import ProductRepository
 
@@ -82,18 +81,12 @@ class ProductService:
             description=description,
             stock=stock,
         )
-        await redis_manager.set_stock(product.product_id, product.stock)
-        await redis_manager.invalidate_catalog(product.product_id)
-        await redis_manager.invalidate_analytics()
         return product
 
     async def update_product(self, product_id: int, **fields: object) -> Product:
         product = await self.repo.update(product_id, **fields)
         if product is None:
             raise NotFoundError(f"Product {product_id} not found.", code="PRODUCT_NOT_FOUND")
-        await redis_manager.set_stock(product.product_id, product.stock)
-        await redis_manager.invalidate_catalog(product.product_id)
-        await redis_manager.invalidate_analytics()
         return product
 
     async def update_price(self, product_id: int, price: Decimal) -> Product:
@@ -106,9 +99,6 @@ class ProductService:
         deleted = await self.repo.delete_by_id(product_id)
         if not deleted:
             raise NotFoundError(f"Product {product_id} not found.", code="PRODUCT_NOT_FOUND")
-        await redis_manager.delete(redis_manager.stock_key(product_id))
-        await redis_manager.invalidate_catalog(product_id)
-        await redis_manager.invalidate_analytics()
 
     @staticmethod
     def validate_and_save_image(filename: str, content: bytes) -> str:

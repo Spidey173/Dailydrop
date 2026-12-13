@@ -1,17 +1,15 @@
-"""Async SQLAlchemy 2.0 repository for Orders, OrderItems, and PendingOrders."""
+"""Async SQLAlchemy 2.0 repository for Orders and OrderItems."""
 
 from __future__ import annotations
 
 from decimal import Decimal
-import json
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import delete, desc, func, select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.order import Order, OrderItem, PendingOrder
+from app.models.order import Order, OrderItem
 
 
 class OrderRepository:
@@ -77,15 +75,6 @@ class OrderRepository:
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_by_payment_id(self, payment_id: str) -> Optional[Order]:
-        result = await self.session.execute(
-            select(Order)
-            .options(selectinload(Order.items))
-            .where(Order.payment_id == payment_id)
-            .limit(1)
-        )
-        return result.scalar_one_or_none()
-
     async def list_by_user(self, user_id: int) -> List[Order]:
         result = await self.session.execute(
             select(Order)
@@ -121,63 +110,3 @@ class OrderRepository:
         await self.session.flush()
         await self.session.refresh(order)
         return order
-
-    # ------------------------------------------------------------------
-    # Pending Orders (Razorpay Pre-Payment Persistence & Recovery)
-    # ------------------------------------------------------------------
-
-    async def upsert_pending_order(
-        self,
-        *,
-        razorpay_order_id: str,
-        user_id: Optional[int],
-        full_name: str,
-        phone_number: str,
-        address: str,
-        products_data: List[Dict[str, Any]],
-        total_amount: Decimal,
-        city: str = "Unknown",
-    ) -> None:
-        serialized = json.dumps(products_data, default=str)
-        stmt = (
-            pg_insert(PendingOrder)
-            .values(
-                razorpay_order_id=razorpay_order_id,
-                user_id=user_id,
-                full_name=full_name,
-                phone_number=phone_number,
-                address=address,
-                products_data=serialized,
-                total_amount=total_amount,
-                city=city or "Unknown",
-            )
-            .on_conflict_do_update(
-                index_elements=["razorpay_order_id"],
-                set_={
-                    "full_name": full_name,
-                    "phone_number": phone_number,
-                    "address": address,
-                    "products_data": serialized,
-                    "total_amount": total_amount,
-                    "city": city or "Unknown",
-                },
-            )
-        )
-        await self.session.execute(stmt)
-        await self.session.flush()
-
-    async def get_pending_order(
-        self, razorpay_order_id: str, *, for_update: bool = False
-    ) -> Optional[PendingOrder]:
-        stmt = select(PendingOrder).where(PendingOrder.razorpay_order_id == razorpay_order_id)
-        if for_update:
-            stmt = stmt.with_for_update()
-        result = await self.session.execute(stmt)
-        return result.scalar_one_or_none()
-
-    async def delete_pending_order(self, razorpay_order_id: str) -> bool:
-        result = await self.session.execute(
-            delete(PendingOrder).where(PendingOrder.razorpay_order_id == razorpay_order_id)
-        )
-        await self.session.flush()
-        return (int(getattr(result, "rowcount", 0) or 0) or 0) > 0

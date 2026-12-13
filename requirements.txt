@@ -16,22 +16,10 @@ sqlalchemy[asyncio]==2.1.10
 asyncpg==0.32.0
 alembic==1.20.1
 
-# Async HTTP Client & Redis
-httpx==0.29.0
-redis==7.1.0
-
 # Authentication & Security
 pyjwt==2.15.1
 argon2-cffi==25.1.0
 
 # Image Validation
 pillow==12.1.1
-
-# Observability (Prometheus & OpenTelemetry)
-prometheus-client==0.26.0
-opentelemetry-api==1.46.1
-opentelemetry-sdk==1.46.1
-opentelemetry-instrumentation-fastapi==0.67b1
-opentelemetry-instrumentation-httpx==0.67b1
-opentelemetry-instrumentation-sqlalchemy==0.67b1
 python-dotenv==1.2.4

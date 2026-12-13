@@ -51,17 +51,8 @@ class LoginRequest(BaseModel):
         return str(v).strip().lower()
 
 
-class RefreshTokenRequest(BaseModel):
-    refresh_token: str | None = Field(default=None, min_length=16, max_length=512)
-
-
-class LogoutRequest(BaseModel):
-    refresh_token: str | None = Field(default=None, max_length=512)
-
-
 class TokenResponse(BaseModel):
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
     expires_in: int = Field(..., description="Access token lifetime in seconds.")
     user: UserResponse

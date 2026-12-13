@@ -11,22 +11,18 @@ class Base(DeclarativeBase):
 
 from app.models.contact import ContactMessage
 from app.models.idempotency import IdempotencyKey
-from app.models.order import Order, OrderItem, PendingOrder
-from app.models.outbox import OutboxEvent
+from app.models.order import Order, OrderItem
 from app.models.product import Product
-from app.models.user import RefreshToken, User
+from app.models.user import User
 from app.models.wishlist import Wishlist
 
 __all__ = [
     "Base",
     "User",
-    "RefreshToken",
     "Product",
     "Order",
     "OrderItem",
-    "PendingOrder",
     "Wishlist",
     "ContactMessage",
     "IdempotencyKey",
-    "OutboxEvent",
 ]

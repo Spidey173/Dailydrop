@@ -1,4 +1,4 @@
-"""Order, OrderItem, and PendingOrder SQLAlchemy 2.0 ORM models."""
+"""Order and OrderItem SQLAlchemy 2.0 ORM models."""
 
 from __future__ import annotations
 
@@ -97,25 +97,3 @@ class OrderItem(Base):
     subtotal: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
 
     order: Mapped["Order"] = relationship("Order", back_populates="items")
-
-
-class PendingOrder(Base):
-    __tablename__ = "pending_orders"
-    __table_args__ = (Index("idx_pending_orders_rzp_id", "razorpay_order_id"),)
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    razorpay_order_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
-    user_id: Mapped[Optional[int]] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
-    )
-    full_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    phone_number: Mapped[str] = mapped_column(String(50), nullable=False)
-    address: Mapped[str] = mapped_column(Text, nullable=False)
-    products_data: Mapped[str] = mapped_column(Text, nullable=False)
-    total_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
-    city: Mapped[Optional[str]] = mapped_column(
-        String(100), default="Bangalore", server_default="Bangalore", nullable=True
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.current_timestamp(), nullable=True
-    )

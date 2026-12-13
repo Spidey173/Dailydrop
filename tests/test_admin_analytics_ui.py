@@ -1,4 +1,4 @@
-"""Tests for Admin RBAC, Product CRUD, Order state machine, Analytics, Observability, OpenAPI, and UI pages."""
+"""Tests for Admin RBAC, Product CRUD, Order state machine, Analytics, Health, OpenAPI, and UI pages."""
 
 from __future__ import annotations
 
@@ -10,9 +10,7 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
-from app.core.config import Settings
 from app.core.database import db_manager
-from app.main import create_app
 from app.models.product import Product
 
 
@@ -27,7 +25,7 @@ async def test_admin_rbac_and_product_crud_including_image_upload(
     client: httpx.AsyncClient, customer_auth, admin_auth, seeded_products
 ) -> None:
     # Customer blocked from admin & analytics endpoints (403)
-    for path in ("/api/v1/admin/orders", "/api/v1/analytics", "/api/v1/admin/outbox"):
+    for path in ("/api/v1/admin/orders", "/api/v1/analytics", "/api/v1/admin/messages"):
         r = await client.get(path, headers=customer_auth["headers"])
         assert r.status_code == 403
         assert r.json()["error"]["code"] == "ADMIN_REQUIRED"
@@ -210,18 +208,9 @@ async def test_analytics_includes_zero_stock_and_contact_inquiries_lifecycle(
     removed = await client.delete(f"/api/v1/admin/messages/{msg_id}", headers=admin_auth["headers"])
     assert removed.status_code == 200
 
-    # Traffic pulse & outbox list
-    pulse = await client.get("/api/v1/admin/traffic/pulse", headers=admin_auth["headers"])
-    assert pulse.status_code == 200
-    assert "active_requests_1m" in pulse.json()
-
-    outbox = await client.get("/api/v1/admin/outbox", headers=admin_auth["headers"])
-    assert outbox.status_code == 200
-    assert len(outbox.json()) >= 1
-
 
 @pytest.mark.asyncio
-async def test_observability_openapi_security_headers_and_ui_pages(
+async def test_health_openapi_security_headers_and_ui_pages(
     client: httpx.AsyncClient, seeded_products
 ) -> None:
     live = await client.get("/health/live")
@@ -234,11 +223,7 @@ async def test_observability_openapi_security_headers_and_ui_pages(
     ready = await client.get("/health/ready")
     assert ready.status_code == 200
     assert ready.json()["status"] == "ready"
-    assert ready.json()["checks"] == {"database": "ok", "redis": "ok"}
-
-    metrics = await client.get("/metrics")
-    assert metrics.status_code == 200
-    assert "dailydrop_http_requests_total" in metrics.text
+    assert ready.json()["checks"] == {"database": "ok"}
 
     openapi = await client.get("/openapi.json")
     assert openapi.status_code == 200
@@ -267,22 +252,8 @@ async def test_observability_openapi_security_headers_and_ui_pages(
 
 
 @pytest.mark.asyncio
-async def test_metrics_token_protection_and_db_rollback_health(
-    test_settings: Settings, app_instance
-) -> None:
-    # 1. Verify /metrics enforces METRICS_TOKEN when configured
-    protected_cfg = test_settings.model_copy(update={"METRICS_TOKEN": "super-secret-scrape-token"})
-    protected_app = create_app(protected_cfg)
-    transport = httpx.ASGITransport(app=protected_app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as ac:
-        denied = await ac.get("/metrics")
-        assert denied.status_code == 403
-        allowed = await ac.get(
-            "/metrics", headers={"Authorization": "Bearer super-secret-scrape-token"}
-        )
-        assert allowed.status_code == 200
-
-    # 2. Verify a rolled-back IntegrityError does not poison subsequent queries
+async def test_db_rollback_health(app_instance) -> None:
+    # Verify a rolled-back IntegrityError does not poison subsequent queries
     async with db_manager.session_factory() as session:
         with pytest.raises(IntegrityError):
             await session.execute(

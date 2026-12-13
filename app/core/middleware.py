@@ -1,15 +1,13 @@
 """
 FastAPI middleware:
 1. Request ID assignment & ContextVar propagation.
-2. Prometheus request count, latency, and error-rate instrumentation.
-3. Defensive security headers (per-request CSP nonce, HSTS in production, static caching).
+2. Defensive security headers (per-request CSP nonce, HSTS in production, static caching).
 """
 
 from __future__ import annotations
 
 import re
 import secrets
-import time
 import uuid
 
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
@@ -18,23 +16,12 @@ from starlette.responses import Response
 
 from app.core.config import get_settings
 from app.core.logging import set_request_id
-from app.core.observability import (
-    HTTP_ERRORS_TOTAL,
-    HTTP_REQUEST_DURATION_SECONDS,
-    HTTP_REQUESTS_TOTAL,
-)
 
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
-def _route_template(request: Request) -> str:
-    route = request.scope.get("route")
-    path = getattr(route, "path", None)
-    return str(path) if path else "__unmatched__"
-
-
-class RequestContextAndMetricsMiddleware(BaseHTTPMiddleware):
-    """Assigns validated X-Request-ID, CSP nonce, and records Prometheus HTTP metrics."""
+class RequestContextMiddleware(BaseHTTPMiddleware):
+    """Assigns validated X-Request-ID and per-request CSP nonce."""
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         incoming = (request.headers.get("X-Request-ID") or "").strip()
@@ -43,31 +30,7 @@ class RequestContextAndMetricsMiddleware(BaseHTTPMiddleware):
         request.state.csp_nonce = secrets.token_urlsafe(16)
         set_request_id(req_id)
 
-        start = time.perf_counter()
-        status_code = 500
-        try:
-            response = await call_next(request)
-            status_code = response.status_code
-        finally:
-            elapsed = time.perf_counter() - start
-            path_tpl = _route_template(request)
-            if not request.url.path.startswith("/static/"):
-                HTTP_REQUESTS_TOTAL.labels(
-                    method=request.method,
-                    path_template=path_tpl,
-                    status_code=str(status_code),
-                ).inc()
-                HTTP_REQUEST_DURATION_SECONDS.labels(
-                    method=request.method,
-                    path_template=path_tpl,
-                ).observe(elapsed)
-                if status_code >= 400:
-                    HTTP_ERRORS_TOTAL.labels(
-                        method=request.method,
-                        path_template=path_tpl,
-                        status_class=f"{status_code // 100}xx",
-                    ).inc()
-
+        response = await call_next(request)
         response.headers["X-Request-ID"] = req_id
         return response
 
@@ -92,13 +55,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         if request.url.path not in ("/docs", "/redoc", "/openapi.json"):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; "
-                f"script-src 'self' 'nonce-{nonce}' https://checkout.razorpay.com; "
+                f"script-src 'self' 'nonce-{nonce}'; "
                 f"style-src 'self' 'nonce-{nonce}'; "
                 "style-src-attr 'unsafe-inline'; "
                 "img-src 'self' data: https:; "
                 "font-src 'self' data:; "
-                "connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com https://lumberjack-cx.razorpay.com; "
-                "frame-src https://api.razorpay.com https://checkout.razorpay.com; "
+                "connect-src 'self'; "
                 "object-src 'none'; "
                 "base-uri 'self'; "
                 "form-action 'self'; "

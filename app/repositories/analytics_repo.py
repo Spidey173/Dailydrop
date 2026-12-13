@@ -12,7 +12,6 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.order import Order, OrderItem
-from app.models.outbox import OutboxEvent
 from app.models.product import Product
 from app.models.user import User
 
@@ -53,33 +52,12 @@ class AnalyticsRepository:
             ).scalar_one()
             or 0
         )
-        pending_outbox_count = int(
-            (
-                await self.session.execute(
-                    select(func.count(OutboxEvent.id)).where(
-                        OutboxEvent.status.in_(["PENDING", "FAILED"])
-                    )
-                )
-            ).scalar_one()
-            or 0
-        )
-        dead_letter_outbox_count = int(
-            (
-                await self.session.execute(
-                    select(func.count(OutboxEvent.id)).where(OutboxEvent.status == "DEAD_LETTER")
-                )
-            ).scalar_one()
-            or 0
-        )
-
         return {
             "total_revenue": total_revenue,
             "total_orders": total_orders,
             "total_customers": total_customers,
             "total_products": total_products,
             "low_stock_count": low_stock_count,
-            "pending_outbox_count": pending_outbox_count,
-            "dead_letter_outbox_count": dead_letter_outbox_count,
         }
 
     async def get_inventory_health(self, low_stock_threshold: int = 10) -> List[Dict[str, Any]]:

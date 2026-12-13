@@ -147,16 +147,6 @@
                     window.removeItem(el.getAttribute("data-name") || "");
                 }
                 break;
-            case "set-payment-method":
-                if (typeof window.setPaymentMethod === "function") {
-                    window.setPaymentMethod(el.getAttribute("data-method") || "online");
-                }
-                break;
-            case "retry-payment-verify":
-                if (typeof window.retryPaymentVerification === "function") {
-                    window.retryPaymentVerification();
-                }
-                break;
             case "execute-command":
                 if (typeof window.executeCommand === "function") {
                     window.executeCommand(parseInt(el.getAttribute("data-index") || "0", 10));
@@ -266,9 +256,6 @@
                 if (typeof window.scrollToElement === "function") {
                     window.scrollToElement(el.getAttribute("data-target") || "");
                 }
-                break;
-            case "trigger-traffic-pulse":
-                if (typeof window.triggerTrafficPulse === "function") window.triggerTrafficPulse(el);
                 break;
             case "set-chart-range":
                 if (typeof window.setChartTimeRange === "function") {

@@ -1,13 +1,11 @@
-"""Admin Analytics & Telemetry Service."""
+"""Admin Analytics Service."""
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any, Dict
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.integrations.redis import redis_manager
 from app.repositories.analytics_repo import AnalyticsRepository
 
 
@@ -30,21 +28,4 @@ class AnalyticsService:
             "top_products": top_products,
             "category_breakdown": category_breakdown,
             "top_customers": top_customers,
-        }
-
-    @staticmethod
-    async def get_traffic_pulse() -> Dict[str, Any]:
-        now = datetime.now(timezone.utc)
-        bucket = f"traffic:pulse:{now.strftime('%Y%m%d%H%M')}"
-        count = 0
-        if redis_manager.client is not None:
-            try:
-                raw = await redis_manager.client.get(bucket)
-                count = int(raw) if raw is not None else 0
-            except Exception:
-                count = 0
-        return {
-            "success": True,
-            "active_requests_1m": count,
-            "timestamp": now.isoformat(),
         }

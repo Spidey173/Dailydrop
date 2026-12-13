@@ -2,11 +2,10 @@
 DailyDrop FastAPI Application Factory.
 
 Configures:
-- Async lifespan (SQLAlchemy 2.0 AsyncEngine, async Redis pool, async Razorpay httpx client,
-  startup config validation, optional OpenTelemetry instrumentation).
+- Async lifespan (SQLAlchemy 2.0 AsyncEngine, startup config validation).
 - Versioned REST API under `/api/v1/` with OpenAPI (`/docs`, `/redoc`, `/openapi.json`).
 - Centralized JSON error envelope (`{"error": {"code", "message", "request_id"}}`).
-- Health probes (`/health/live`, `/health/ready`, `/healthz`) and Prometheus `/metrics`.
+- Health probes (`/health/live`, `/health/ready`, `/healthz`).
 - Security headers (per-request CSP nonce, HSTS in production, X-Content-Type-Options, etc.).
 - Server-rendered Jinja2 UI routes and static files mount.
 """
@@ -15,12 +14,11 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-import hmac
 import logging
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, Header, Request, Response, status
+from fastapi import FastAPI, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,12 +27,9 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.database import db_manager
-from app.core.exceptions import AuthorizationError, register_exception_handlers
+from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
-from app.core.middleware import RequestContextAndMetricsMiddleware, SecurityHeadersMiddleware
-from app.core.observability import render_prometheus_metrics, setup_opentelemetry
-from app.integrations.razorpay import razorpay_client
-from app.integrations.redis import redis_manager
+from app.core.middleware import RequestContextMiddleware, SecurityHeadersMiddleware
 from app.schemas.common import HealthLiveResponse, HealthReadyResponse
 from app.ui.routes import ui_router
 
@@ -51,12 +46,7 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         logger.info("Starting %s v%s (env=%s)", cfg.APP_NAME, cfg.APP_VERSION, cfg.env)
         db_manager.init(cfg)
-        await redis_manager.init(cfg)
-        razorpay_client.init(cfg)
-        setup_opentelemetry(application, cfg)
         yield
-        await razorpay_client.close()
-        await redis_manager.close()
         await db_manager.dispose()
         logger.info("Shut down %s cleanly.", cfg.APP_NAME)
 
@@ -64,10 +54,9 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
         title=cfg.APP_NAME,
         version=cfg.APP_VERSION,
         description=(
-            "Production-grade asynchronous FastAPI backend for DailyDrop quick-commerce. "
-            "Features JWT + rotating refresh token auth, two-tier atomic inventory locking "
-            "(Redis Lua + PostgreSQL row locks), Razorpay payments & webhooks, transactional "
-            "outbox relay, and Prometheus/OpenTelemetry observability."
+            "Asynchronous FastAPI backend for DailyDrop quick-commerce. "
+            "Features JWT + Argon2id auth, atomic PostgreSQL inventory updates, "
+            "Decimal server-side pricing, and idempotent Cash on Delivery checkout."
         ),
         docs_url="/docs",
         redoc_url="/redoc",
@@ -93,13 +82,13 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
         same_site="lax",
     )
     application.add_middleware(SecurityHeadersMiddleware)
-    application.add_middleware(RequestContextAndMetricsMiddleware)
+    application.add_middleware(RequestContextMiddleware)
 
-    # 3. Health & Observability Endpoints
+    # 3. Health Endpoints
     @application.get(
         "/health/live",
         response_model=HealthLiveResponse,
-        tags=["Observability"],
+        tags=["Health"],
         summary="Liveness probe (process is running)",
     )
     async def health_live() -> HealthLiveResponse:
@@ -112,12 +101,12 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
     @application.get(
         "/health/ready",
         response_model=HealthReadyResponse,
-        tags=["Observability"],
-        summary="Readiness probe verifying PostgreSQL and Redis connectivity",
+        tags=["Health"],
+        summary="Readiness probe verifying PostgreSQL connectivity",
     )
     @application.get("/healthz", response_model=HealthReadyResponse, include_in_schema=False)
     async def health_ready() -> Response:
-        checks = {"database": "ok", "redis": "ok"}
+        checks = {"database": "ok"}
         degraded: list[str] = []
 
         try:
@@ -128,11 +117,6 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
         except Exception:
             checks["database"] = "unavailable"
             degraded.append("database")
-
-        redis_ok = await redis_manager.ping()
-        if not redis_ok:
-            checks["redis"] = "unavailable"
-            degraded.append("redis")
 
         is_ready = len(degraded) == 0
         payload = HealthReadyResponse(
@@ -146,30 +130,6 @@ def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
             status_code=status.HTTP_200_OK if is_ready else status.HTTP_503_SERVICE_UNAVAILABLE,
             content=payload.model_dump(exclude_none=True),
         )
-
-    @application.get(
-        "/metrics",
-        tags=["Observability"],
-        summary="Prometheus metrics endpoint",
-    )
-    async def metrics_endpoint(
-        request: Request,
-        authorization: Optional[str] = Header(default=None),
-    ) -> Response:
-        required_token = (cfg.METRICS_TOKEN or "").strip()
-        if required_token:
-            provided = ""
-            if authorization and authorization.lower().startswith("bearer "):
-                provided = authorization[7:].strip()
-            elif request.headers.get("X-Metrics-Token"):
-                provided = request.headers["X-Metrics-Token"].strip()
-            if not provided or not hmac.compare_digest(provided, required_token):
-                raise AuthorizationError(
-                    "Valid metrics token required.", code="METRICS_UNAUTHORIZED"
-                )
-
-        body, content_type = render_prometheus_metrics()
-        return Response(content=body, media_type=content_type)
 
     # 4. Versioned REST API Router
     application.include_router(api_v1_router)

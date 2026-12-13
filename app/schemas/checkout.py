@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 import re
 from typing import List, Optional
 
@@ -43,19 +42,3 @@ class CheckoutBaseRequest(BaseModel):
 
 class CODCheckoutRequest(CheckoutBaseRequest):
     pass
-
-
-class CreateRazorpayOrderRequest(CheckoutBaseRequest):
-    pass
-
-
-class CreateRazorpayOrderResponse(BaseModel):
-    success: bool = True
-    razorpay_order_id: str
-    order_id: str
-    amount_paise: int
-    amount: int
-    amount_rupees: Decimal
-    currency: str = "INR"
-    key_id: str
-    demo_mode: bool = False

@@ -41,7 +41,7 @@ class SanitizingLogFormatter(logging.Formatter):
             r"\1=[REDACTED]",
         ),
         (
-            re.compile(r'(?i)(razorpay_signature|signature)\s*[:=]\s*["\']?([a-fA-F0-9]{32,64})'),
+            re.compile(r'(?i)(signature)\s*[:=]\s*["\']?([a-fA-F0-9]{32,64})'),
             r"\1=[REDACTED_SIGNATURE]",
         ),
         (re.compile(r"\b(?:\d[ -]*?){13,16}\b"), "[REDACTED_CARD]"),

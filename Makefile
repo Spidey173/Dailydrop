@@ -1,13 +1,10 @@
-.PHONY: install dev migrate seed test test-js lint format typecheck worker
+.PHONY: install dev migrate seed test test-js lint format typecheck
 
 install:
 	pip install -r requirements-dev.txt
 
 dev:
 	uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-
-worker:
-	python -m app.tasks.outbox_worker
 
 migrate:
 	alembic upgrade head

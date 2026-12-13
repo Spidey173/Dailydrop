@@ -35,7 +35,6 @@ show_help() {
     echo "Modes:"
     echo "  dev            Run Uvicorn FastAPI dev server with auto-reload (default)"
     echo "  prod           Run Gunicorn + UvicornWorker production server"
-    echo "  worker         Run standalone async transactional outbox relay worker"
     echo "  install        Create venv and install dependencies"
     echo "  migrate        Run Alembic database migrations (alembic upgrade head)"
     echo "  seed           Run async database seed script (python seed.py)"
@@ -107,7 +106,6 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         dev|development) MODE="dev"; shift ;;
         prod|production) MODE="prod"; shift ;;
-        worker) MODE="worker"; shift ;;
         install|--install) MODE="install"; shift ;;
         migrate|init-db|--init-db) MODE="migrate"; shift ;;
         seed) MODE="seed"; shift ;;
@@ -138,10 +136,6 @@ case "$MODE" in
         ;;
     seed)
         run_seed
-        ;;
-    worker)
-        log_info "Starting async outbox relay worker..."
-        exec $PYTHON_CMD -m app.tasks.outbox_worker
         ;;
     test)
         if command -v node &>/dev/null; then

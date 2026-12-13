@@ -1,8 +1,7 @@
 """
 Security utilities:
 - Argon2id password hashing with transparent parameter rehash verification.
-- Short-lived JWT access tokens (strict algorithm allowlist).
-- Cryptographically random refresh tokens hashed with SHA-256 before DB persistence.
+- Signed JWT access tokens (strict algorithm allowlist).
 - CSRF token generation & constant-time validation for cookie-based browser sessions.
 """
 
@@ -11,7 +10,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
-import secrets
 from typing import Any, Dict, Optional, Tuple
 import uuid
 
@@ -66,7 +64,7 @@ def create_access_token(
     expires_delta: Optional[timedelta] = None,
 ) -> Tuple[str, int]:
     """
-    Create a signed short-lived JWT access token.
+    Create a signed JWT access token.
     Returns (encoded_jwt, expires_in_seconds).
     """
     cfg = settings or get_settings()
@@ -105,20 +103,6 @@ def decode_access_token(token: str, settings: Optional[Settings] = None) -> Dict
     return payload
 
 
-def generate_refresh_token() -> Tuple[str, str]:
-    """
-    Generate a high-entropy opaque refresh token and its SHA-256 hex digest.
-    Only the hash is persisted in PostgreSQL; the raw token is returned once to the client.
-    """
-    raw = secrets.token_urlsafe(48)
-    return raw, hash_token(raw)
-
-
-def hash_token(raw_token: str) -> str:
-    """Compute SHA-256 hex digest of a token for safe storage/lookup."""
-    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-
-
 def generate_csrf_token(session_seed: str, settings: Optional[Settings] = None) -> str:
     """Generate an HMAC-SHA256 CSRF token bound to the browser session seed."""
     cfg = settings or get_settings()
@@ -144,8 +128,6 @@ __all__ = [
     "verify_password",
     "create_access_token",
     "decode_access_token",
-    "generate_refresh_token",
-    "hash_token",
     "generate_csrf_token",
     "verify_csrf_token",
 ]

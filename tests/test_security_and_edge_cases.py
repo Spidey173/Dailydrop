@@ -1,12 +1,9 @@
-"""Tests for config validation, rate limiting, CSRF/cookie auth, log redaction, Razorpay demo/retry, UI auth flows, and regression guards."""
+"""Tests for config validation, rate limiting, CSRF/cookie auth, log redaction, UI auth flows, and regression guards."""
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import logging
-from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -14,8 +11,6 @@ import pytest
 from app.core.config import Settings, is_weak_key, to_async_postgres_url, to_sync_postgres_url
 from app.core.logging import JsonLogFormatter, SanitizingLogFormatter
 from app.core.security import generate_csrf_token, verify_csrf_token
-from app.integrations.razorpay import AsyncRazorpayClient, razorpay_client
-from app.integrations.redis import redis_manager
 from app.main import create_app
 
 
@@ -33,26 +28,10 @@ def test_config_production_validation_and_url_helpers() -> None:
             TESTING=False,
             SECRET_KEY="weak",
             DATABASE_URL="postgresql://localhost:5432/db",
-            REDIS_URL="redis://localhost:6379/0",
-            RAZORPAY_WEBHOOK_SECRET="whsec_strong",
-        ).validate_startup()
-
-    # Production with DEMO_PAYMENTS=True -> ValueError
-    strong = "ProdStrongSecretKey_9876543210_ABCDEF!"
-    with pytest.raises(ValueError, match="DEMO_PAYMENTS"):
-        Settings(
-            APP_ENV="production",
-            TESTING=False,
-            SECRET_KEY=strong,
-            JWT_SECRET_KEY=strong,
-            DATABASE_URL="postgresql://localhost:5432/db",
-            REDIS_URL="redis://localhost:6379/0",
-            RAZORPAY_WEBHOOK_SECRET="whsec_distinct_secret",
-            RAZORPAY_KEY_SECRET="rzp_key_secret",
-            DEMO_PAYMENTS=True,
         ).validate_startup()
 
     # Valid production config passes
+    strong = "ProdStrongSecretKey_9876543210_ABCDEF!"
     assert (
         Settings(
             APP_ENV="production",
@@ -60,10 +39,6 @@ def test_config_production_validation_and_url_helpers() -> None:
             SECRET_KEY=strong,
             JWT_SECRET_KEY=strong,
             DATABASE_URL="postgresql://localhost:5432/db",
-            REDIS_URL="redis://localhost:6379/0",
-            RAZORPAY_WEBHOOK_SECRET="whsec_distinct_secret",
-            RAZORPAY_KEY_SECRET="rzp_key_secret",
-            DEMO_PAYMENTS=False,
         ).validate_startup()
         is True
     )
@@ -88,39 +63,6 @@ def test_logging_redaction_and_csrf_token_helpers() -> None:
     assert verify_csrf_token(csrf, "seed123") is True
     assert verify_csrf_token(csrf, "wrong_seed") is False
     assert verify_csrf_token("", "seed123") is False
-
-
-@pytest.mark.asyncio
-async def test_razorpay_demo_mode_and_redis_cache_helpers(app_instance) -> None:
-    demo_cfg = Settings(
-        APP_ENV="development",
-        TESTING=False,
-        DEMO_PAYMENTS=True,
-        RAZORPAY_KEY_ID="",
-        RAZORPAY_KEY_SECRET="",
-    )
-    demo_client = AsyncRazorpayClient()
-    demo_client.init(demo_cfg)
-    try:
-        assert demo_client.is_demo_mode is True
-        order = await demo_client.create_order(amount_paise=12500, receipt="rcpt_1")
-        assert order["id"].startswith("order_demo_")
-        assert demo_client.verify_payment_signature(
-            razorpay_order_id=order["id"],
-            razorpay_payment_id="pay_demo_1",
-            razorpay_signature="any",
-        )
-        refund = await demo_client.initiate_refund(payment_id="pay_demo_1", amount_paise=12500)
-        assert refund["id"].startswith("rfnd_demo_")
-    finally:
-        await demo_client.close()
-
-    # Exercise Redis JSON cache & traffic pulse helpers
-    assert await redis_manager.set_json("test:json:key", {"hello": "world"}, ttl=60) is True
-    assert await redis_manager.get_json("test:json:key") == {"hello": "world"}
-    assert await redis_manager.get_stock(999999) is None
-    await redis_manager.record_traffic_pulse("traffic:pulse:test", ttl=60)
-    assert await redis_manager.delete("test:json:key", "traffic:pulse:test") is True
 
 
 @pytest.mark.asyncio
@@ -270,11 +212,9 @@ async def test_ui_browser_auth_flows_csrf_and_admin_pages(
     assert (await client.get("/admin/orders")).status_code == 200
     assert (await client.get("/admin/inquiries")).status_code == 200
 
-    # Admin API orders list, POST /traffic/pulse, multipart /edit, and manual outbox trigger
+    # Admin API orders list and multipart /edit
     adm_orders = await client.get("/api/v1/admin/orders", headers=admin_auth["headers"])
     assert adm_orders.status_code == 200
-    pulse_post = await client.post("/api/v1/admin/traffic/pulse", headers=admin_auth["headers"])
-    assert pulse_post.status_code == 200
     edit_form = await client.post(
         f"/api/v1/admin/products/{seeded_products[0].product_id}/edit",
         data={"name": "Alphonso Mango Premium", "price": "269.00"},
@@ -291,123 +231,43 @@ async def test_ui_browser_auth_flows_csrf_and_admin_pages(
     assert bad_edit.status_code == 400
     assert bad_edit.json()["error"]["code"] == "VALIDATION_ERROR"
 
-    outbox_proc = await client.post("/api/v1/admin/outbox/process", headers=admin_auth["headers"])
-    assert outbox_proc.status_code == 200
-    assert outbox_proc.json()["success"] is True
-
 
 @pytest.mark.asyncio
-async def test_audit_regressions_payment_race_order_state_machine_and_cookie_refresh(
-    client: httpx.AsyncClient, admin_auth, customer_auth, seeded_products, db_session, monkeypatch
+async def test_audit_regressions_order_state_machine(
+    client: httpx.AsyncClient, admin_auth, customer_auth, seeded_products
 ) -> None:
-    import asyncio
-
-    from sqlalchemy import select
-
-    from app.core.config import get_settings
-    from app.models.order import Order
-
-    # 1. Cookie-only POST /api/v1/auth/refresh works without JSON body
-    reg_res = await client.post(
-        "/api/v1/auth/register",
-        json={
-            "name": "Cookie User",
-            "email": "cookie_refresh@example.com",
-            "password": "CookieUser123",
-        },
-    )
-    assert reg_res.status_code == 201
-    cookie_refresh = await client.post("/api/v1/auth/refresh")
-    assert cookie_refresh.status_code == 200
-    assert "access_token" in cookie_refresh.json()
-
-    # 2. Razorpay create-order honors Idempotency-Key and includes order_id & amount
+    # 1. COD checkout honors Idempotency-Key and decrements stock once
     mango = seeded_products[0]
     initial_stock = mango.stock
-    mock_create = AsyncMock(
-        return_value={"id": "order_race_test_01", "amount": 52700, "currency": "INR"}
-    )
-    monkeypatch.setattr(razorpay_client, "create_order", mock_create)
-
-    idem_key = "rzp-idem-key-001"
+    idem_key = "cod-idem-key-001"
+    cod_payload = {
+        "full_name": "Alice",
+        "phone_number": "9876543210",
+        "address": "123 MG Road",
+        "city": "Bengaluru",
+        "products": [{"product_id": mango.product_id, "quantity": 2}],
+    }
     r1 = await client.post(
-        "/api/v1/payments/create-order",
-        json={
-            "full_name": "Alice",
-            "phone_number": "9876543210",
-            "address": "123 MG Road",
-            "city": "Bengaluru",
-            "products": [{"product_id": mango.product_id, "quantity": 2}],
-        },
+        "/api/v1/checkout/cod",
+        json=cod_payload,
         headers={**customer_auth["headers"], "Idempotency-Key": idem_key},
     )
     assert r1.status_code == 201
-    body1 = r1.json()
-    assert body1["order_id"] == "order_race_test_01"
-    assert body1["amount"] == body1["amount_paise"]
+    order_id = r1.json()["order_id"]
 
-    # Replay with same Idempotency-Key does not call Razorpay twice
     r2 = await client.post(
-        "/api/v1/payments/create-order",
-        json={
-            "full_name": "Alice",
-            "phone_number": "9876543210",
-            "address": "123 MG Road",
-            "city": "Bengaluru",
-            "products": [{"product_id": mango.product_id, "quantity": 2}],
-        },
+        "/api/v1/checkout/cod",
+        json=cod_payload,
         headers={**customer_auth["headers"], "Idempotency-Key": idem_key},
     )
     assert r2.status_code == 201
-    assert r2.json()["order_id"] == "order_race_test_01"
-    assert mock_create.await_count == 1
-
-    # 3. Concurrent /payments/verify + /webhooks/razorpay finalize exactly ONCE
-    pay_id = "pay_race_test_01"
-    pay_sig = hmac.new(
-        get_settings().RAZORPAY_KEY_SECRET.encode(),
-        f"order_race_test_01|{pay_id}".encode(),
-        hashlib.sha256,
-    ).hexdigest()
-    wh_body = json.dumps(
-        {
-            "event": "payment.captured",
-            "payload": {"payment": {"entity": {"id": pay_id, "order_id": "order_race_test_01"}}},
-        }
-    ).encode()
-    wh_sig = hmac.new(
-        get_settings().RAZORPAY_WEBHOOK_SECRET.encode(), wh_body, hashlib.sha256
-    ).hexdigest()
-
-    v_res, w_res = await asyncio.gather(
-        client.post(
-            "/api/v1/payments/verify",
-            json={
-                "razorpay_order_id": "order_race_test_01",
-                "razorpay_payment_id": pay_id,
-                "razorpay_signature": pay_sig,
-            },
-            headers=customer_auth["headers"],
-        ),
-        client.post(
-            "/api/v1/webhooks/razorpay",
-            content=wh_body,
-            headers={"Content-Type": "application/json", "X-Razorpay-Signature": wh_sig},
-        ),
-    )
-    assert v_res.status_code == 200
-    assert w_res.status_code == 200
-
-    orders_for_pay = list(
-        (await db_session.execute(select(Order).where(Order.payment_id == pay_id))).scalars().all()
-    )
-    assert len(orders_for_pay) == 1
-    order_id = orders_for_pay[0].order_id
+    assert r2.json()["order_id"] == order_id
+    assert r2.json()["idempotent_replay"] is True
 
     prod_after = await client.get(f"/api/v1/products/{mango.product_id}")
     assert prod_after.json()["stock"] == initial_stock - 2
 
-    # 4. Order state machine enforces forward-only transitions & customer cancel restores stock
+    # 3. Order state machine enforces forward-only transitions & customer cancel restores stock
     to_ofd = await client.patch(
         f"/api/v1/admin/orders/{order_id}/status",
         json={"status": "Out for Delivery"},
@@ -415,10 +275,10 @@ async def test_audit_regressions_payment_race_order_state_machine_and_cookie_ref
     )
     assert to_ofd.status_code == 200
 
-    # Backward transition Out for Delivery -> Paid must be rejected (409)
+    # Backward transition Out for Delivery -> Processing must be rejected (409)
     backward = await client.patch(
         f"/api/v1/admin/orders/{order_id}/status",
-        json={"status": "Paid"},
+        json={"status": "Processing"},
         headers=admin_auth["headers"],
     )
     assert backward.status_code == 409
@@ -468,7 +328,7 @@ async def test_rate_limiter_enforces_429_when_enabled(
 
 
 @pytest.mark.asyncio
-async def test_inventory_rollback_and_cache_not_leaked_on_checkout_failure(
+async def test_inventory_rollback_on_checkout_failure(
     client: httpx.AsyncClient, db_session, customer_auth, seeded_products, monkeypatch
 ) -> None:
     from sqlalchemy import select
@@ -479,8 +339,6 @@ async def test_inventory_rollback_and_cache_not_leaked_on_checkout_failure(
 
     mango = seeded_products[0]
     initial_stock = mango.stock
-    await redis_manager.set_stock(mango.product_id, initial_stock)
-    await redis_manager.set_json("catalog:all_products", [{"cached": True}])
 
     orig_create = OrderRepository.create_order_with_items
     fail_once = {"should_fail": True}
@@ -502,15 +360,13 @@ async def test_inventory_rollback_and_cache_not_leaked_on_checkout_failure(
     }
     headers = {**customer_auth["headers"], "Idempotency-Key": "pg-idem-rollback-01"}
 
-    # Failed transaction raises/500s -> Postgres AND Redis roll back cleanly, catalog cache intact
+    # Failed transaction raises/500s -> Postgres rolls back cleanly
     try:
         fail_res = await client.post("/api/v1/checkout/cod", json=payload, headers=headers)
         assert fail_res.status_code == 500
     except RuntimeError:
         pass
 
-    assert await redis_manager.get_stock(mango.product_id) == initial_stock
-    assert await redis_manager.get_json("catalog:all_products") == [{"cached": True}]
     pg_stock = (
         await db_session.execute(
             select(Product.stock).where(Product.product_id == mango.product_id)
@@ -521,8 +377,12 @@ async def test_inventory_rollback_and_cache_not_leaked_on_checkout_failure(
     # IN_PROGRESS lock was released -> retry succeeds and persists COMPLETED in idempotency_keys
     ok_res = await client.post("/api/v1/checkout/cod", json=payload, headers=headers)
     assert ok_res.status_code == 201
-    assert await redis_manager.get_stock(mango.product_id) == initial_stock - 2
-    assert await redis_manager.get_json("catalog:all_products") is None
+    pg_stock_after = (
+        await db_session.execute(
+            select(Product.stock).where(Product.product_id == mango.product_id)
+        )
+    ).scalar_one()
+    assert pg_stock_after == initial_stock - 2
 
     idem_row = (
         await db_session.execute(
@@ -534,146 +394,9 @@ async def test_inventory_rollback_and_cache_not_leaked_on_checkout_failure(
 
 
 @pytest.mark.asyncio
-async def test_outbox_two_phase_lease_redis_stream_and_refund_idempotency(
-    app_instance, db_session, monkeypatch
+async def test_cookie_logout_clears_access_token(
+    client: httpx.AsyncClient,
 ) -> None:
-    from sqlalchemy import select
-
-    from app.core.database import db_manager
-    from app.models.outbox import OutboxEvent
-    from app.repositories.outbox_repo import OutboxRepository
-    from app.services.outbox_service import ORDER_EVENTS_STREAM, OutboxService
-
-    # 1. ORDER_CREATED publishes cleanly to Redis Stream dailydrop:order_events
-    async with db_manager.session_factory() as s1:
-        await OutboxRepository(s1).enqueue_event(
-            event_type="ORDER_CREATED",
-            aggregate_type="Order",
-            aggregate_id="101",
-            payload={"order_id": 101, "total_amount": "199.00"},
-        )
-        await s1.commit()
-
-    async with db_manager.session_factory() as s2:
-        stats = await OutboxService(s2).process_pending_events(batch_size=10)
-        assert stats["processed"] == 1
-
-    assert redis_manager.client is not None
-    stream_entries = await redis_manager.client.xrange(ORDER_EVENTS_STREAM, count=10)
-    assert len(stream_entries) == 1
-    assert stream_entries[0][1]["event_type"] == "ORDER_CREATED"
-
-    # 2. Two-phase lease releases DB locks before external HTTP call
-    async with db_manager.session_factory() as s3:
-        await OutboxRepository(s3).enqueue_event(
-            event_type="REFUND_REQUIRED",
-            aggregate_type="Payment",
-            aggregate_id="pay_lease_01",
-            payload={"payment_id": "pay_lease_01", "amount_paise": 5000},
-        )
-        await s3.commit()
-
-    observed_during_dispatch = {}
-
-    async def inspect_during_refund(**kwargs):
-        async with db_manager.session_factory() as probe_session:
-            row = (
-                await probe_session.execute(
-                    select(OutboxEvent).where(OutboxEvent.aggregate_id == "pay_lease_01")
-                )
-            ).scalar_one()
-            observed_during_dispatch["status"] = row.status
-            observed_during_dispatch["locked_until"] = row.locked_until
-            # Concurrent worker claim does not block or double-claim while leased
-            concurrent_claim = await OutboxRepository(probe_session).claim_batch(batch_size=10)
-            observed_during_dispatch["concurrent_claimed"] = len(concurrent_claim)
-            await probe_session.commit()
-        return {"id": "rfnd_lease_01", "status": "processed"}
-
-    monkeypatch.setattr(razorpay_client, "initiate_refund", inspect_during_refund)
-    async with db_manager.session_factory() as s4:
-        lease_stats = await OutboxService(s4).process_pending_events(batch_size=10)
-        assert lease_stats["processed"] == 1
-
-    assert observed_during_dispatch["status"] == "PROCESSING"
-    assert observed_during_dispatch["locked_until"] is not None
-    assert observed_during_dispatch["concurrent_claimed"] == 0
-
-    finished = (
-        await db_session.execute(
-            select(OutboxEvent).where(OutboxEvent.aggregate_id == "pay_lease_01")
-        )
-    ).scalar_one()
-    assert finished.status == "PROCESSED"
-    assert finished.locked_until is None
-
-    # 3. Razorpay initiate_refund checks existing refunds after timeout & on retry (no double refund)
-    calls: list[tuple[str, str]] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls.append((request.method, request.url.path))
-        post_count = sum(1 for m, _ in calls if m == "POST")
-        if request.method == "GET" and request.url.path.endswith("/refunds"):
-            # Pre-check finds none before POST; post-timeout GET finds created refund
-            if post_count == 0:
-                return httpx.Response(200, json={"items": []})
-            return httpx.Response(
-                200,
-                json={
-                    "items": [
-                        {
-                            "id": "rfnd_recovered_01",
-                            "amount": 5000,
-                            "receipt": "dd_rfnd_pay_timeout_01",
-                            "status": "processed",
-                        }
-                    ]
-                },
-            )
-        if request.method == "POST":
-            raise httpx.ReadTimeout("Simulated read timeout after gateway accepted refund")
-        return httpx.Response(404)
-
-    rzp = AsyncRazorpayClient()
-    rzp._key_id = "rzp_test_key"
-    rzp._key_secret = "rzp_test_secret"
-    rzp._demo_payments = False
-    rzp._client = httpx.AsyncClient(
-        base_url="https://api.razorpay.com/v1",
-        transport=httpx.MockTransport(handler),
-    )
-    try:
-        first_res = await rzp.initiate_refund(payment_id="pay_timeout_01", amount_paise=5000)
-        assert first_res["id"] == "rfnd_recovered_01"
-        assert sum(1 for m, _ in calls if m == "POST") == 1
-
-        # Second attempt finds existing refund via GET without issuing another POST
-        second_res = await rzp.initiate_refund(payment_id="pay_timeout_01", amount_paise=5000)
-        assert second_res["id"] == "rfnd_recovered_01"
-        assert sum(1 for m, _ in calls if m == "POST") == 1
-    finally:
-        await rzp.close()
-
-
-@pytest.mark.asyncio
-async def test_prometheus_route_template_bounded_and_cookie_logout_without_access_token(
-    client: httpx.AsyncClient, db_session
-) -> None:
-    from sqlalchemy import select
-
-    from app.models.user import RefreshToken
-
-    # 1. Random 404 URLs must collapse to path_template="__unmatched__" in /metrics
-    probe = "/random-bot-scan-path-999999"
-    not_found = await client.get(probe)
-    assert not_found.status_code == 404
-
-    metrics_resp = await client.get("/metrics")
-    assert metrics_resp.status_code == 200
-    assert 'path_template="__unmatched__"' in metrics_resp.text
-    assert probe not in metrics_resp.text
-
-    # 2. Browser cookie logout without active access_token still revokes refresh_token cookie in DB
     reg_resp = await client.post(
         "/api/v1/auth/register",
         json={
@@ -683,20 +406,7 @@ async def test_prometheus_route_template_bounded_and_cookie_logout_without_acces
         },
     )
     assert reg_resp.status_code == 201
-    user_id = reg_resp.json()["user"]["id"]
 
-    # Simulate expired/missing access_token cookie while refresh_token cookie remains
-    client.cookies.delete("access_token")
     logout_resp = await client.post("/api/v1/auth/logout")
     assert logout_resp.status_code == 200
-
-    tokens = list(
-        (await db_session.execute(select(RefreshToken).where(RefreshToken.user_id == user_id)))
-        .scalars()
-        .all()
-    )
-    assert len(tokens) >= 1
-    assert all(t.revoked is True for t in tokens)
-
-    refresh_after = await client.post("/api/v1/auth/refresh")
-    assert refresh_after.status_code == 401
+    assert logout_resp.json()["success"] is True

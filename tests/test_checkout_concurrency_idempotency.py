@@ -9,14 +9,12 @@ import pytest
 from sqlalchemy import select
 
 from app.core.database import db_manager
-from app.integrations.redis import redis_manager
 from app.models.order import Order
-from app.models.outbox import OutboxEvent
 from app.models.product import Product
 
 
 @pytest.mark.asyncio
-async def test_cod_checkout_creates_order_outbox_and_decrements_stock(
+async def test_cod_checkout_creates_order_and_decrements_stock(
     client: httpx.AsyncClient, customer_auth, seeded_products
 ) -> None:
     mango = seeded_products[0]
@@ -38,16 +36,12 @@ async def test_cod_checkout_creates_order_outbox_and_decrements_stock(
     assert body["status"] == "Processing"
     assert body["idempotent_replay"] is False
 
-    # Verify DB stock decremented and outbox event persisted atomically
+    # Verify DB stock decremented atomically
     async with db_manager.session_factory() as session:
         p = (
             await session.execute(select(Product).where(Product.product_id == mango.product_id))
         ).scalar_one()
         assert p.stock == 23
-        outbox = (await session.execute(select(OutboxEvent))).scalars().all()
-        assert len(outbox) == 1
-        assert outbox[0].event_type == "ORDER_CREATED"
-        assert outbox[0].aggregate_id == str(body["order_id"])
 
 
 @pytest.mark.asyncio
@@ -136,46 +130,6 @@ async def test_idempotency_replay_and_cross_user_isolation(
             await session.execute(select(Product).where(Product.product_id == milk.product_id))
         ).scalar_one()
         assert p.stock == 8
-
-
-@pytest.mark.asyncio
-async def test_idempotency_falls_back_to_memory_when_redis_unavailable(
-    client: httpx.AsyncClient, customer_auth, second_customer_auth, seeded_products
-) -> None:
-    milk = seeded_products[1]
-    payload = {
-        "full_name": "Alice Customer",
-        "phone_number": "9876543210",
-        "address": "42 Koramangala",
-        "city": "Bengaluru",
-        "products": [{"product_id": milk.product_id, "quantity": 1}],
-    }
-    original_client = redis_manager._client
-    redis_manager._client = None
-    try:
-        r1 = await client.post(
-            "/api/v1/checkout/cod",
-            json=payload,
-            headers={**customer_auth["headers"], "Idempotency-Key": "mem-fallback-key"},
-        )
-        assert r1.status_code == 201
-
-        r2 = await client.post(
-            "/api/v1/checkout/cod",
-            json=payload,
-            headers={**customer_auth["headers"], "Idempotency-Key": "mem-fallback-key"},
-        )
-        assert r2.status_code == 201
-        assert r2.json()["idempotent_replay"] is True
-
-        r3 = await client.post(
-            "/api/v1/checkout/cod",
-            json=payload,
-            headers={**second_customer_auth["headers"], "Idempotency-Key": "mem-fallback-key"},
-        )
-        assert r3.status_code == 409
-    finally:
-        redis_manager._client = original_client
 
 
 @pytest.mark.asyncio

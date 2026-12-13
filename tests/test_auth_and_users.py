@@ -1,4 +1,4 @@
-"""Tests for JWT auth, Argon2id rehash upgrade, refresh token rotation, reuse detection, and user profiles."""
+"""Tests for JWT auth, Argon2id rehash upgrade, logout, and user profiles."""
 
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ async def test_register_login_and_profile_lifecycle(client: httpx.AsyncClient) -
     data = resp.json()
     assert data["token_type"] == "bearer"
     assert data["access_token"]
-    assert data["refresh_token"]
     assert data["user"]["email"] == "priya@example.com"
     assert "password" not in data["user"]
 
@@ -92,35 +91,7 @@ async def test_argon2id_parameter_rehash_upgrade_on_login(
 
 
 @pytest.mark.asyncio
-async def test_refresh_token_rotation_and_reuse_attack_revocation(
-    client: httpx.AsyncClient,
-) -> None:
-    reg = await client.post(
-        "/api/v1/auth/register",
-        json={"name": "Token Tester", "email": "tokens@example.com", "password": "TokenPass123"},
-    )
-    assert reg.status_code == 201
-    rt1 = reg.json()["refresh_token"]
-
-    # Rotate rt1 -> rt2
-    rot = await client.post("/api/v1/auth/refresh", json={"refresh_token": rt1})
-    assert rot.status_code == 200
-    rt2 = rot.json()["refresh_token"]
-    assert rt2 != rt1
-
-    # Replay stolen rt1 -> MUST fail with REFRESH_TOKEN_REUSED and revoke entire family (including rt2!)
-    replay = await client.post("/api/v1/auth/refresh", json={"refresh_token": rt1})
-    assert replay.status_code == 401
-    assert replay.json()["error"]["code"] == "REFRESH_TOKEN_REUSED"
-
-    # Now rt2 must ALSO be revoked!
-    after_compromise = await client.post("/api/v1/auth/refresh", json={"refresh_token": rt2})
-    assert after_compromise.status_code == 401
-    assert after_compromise.json()["error"]["code"] == "REFRESH_TOKEN_REUSED"
-
-
-@pytest.mark.asyncio
-async def test_logout_revokes_refresh_token_and_unauth_rejected(
+async def test_logout_clears_cookie_and_unauth_rejected(
     client: httpx.AsyncClient,
 ) -> None:
     reg = await client.post(
@@ -128,18 +99,13 @@ async def test_logout_revokes_refresh_token_and_unauth_rejected(
         json={"name": "Logout User", "email": "logout@example.com", "password": "LogoutPass123"},
     )
     token = reg.json()["access_token"]
-    rt = reg.json()["refresh_token"]
 
     out = await client.post(
         "/api/v1/auth/logout",
-        json={"refresh_token": rt},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert out.status_code == 200
-
-    # Refresh after logout fails
-    rot = await client.post("/api/v1/auth/refresh", json={"refresh_token": rt})
-    assert rot.status_code == 401
+    assert out.json()["success"] is True
 
     # Unauthenticated access to protected route returns 401 JSON envelope
     unauth = await client.get("/api/v1/users/me")

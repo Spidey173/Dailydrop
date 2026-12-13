@@ -1,12 +1,11 @@
-"""Admin analytics, outbox, and traffic telemetry Pydantic v2 schemas."""
+"""Admin analytics Pydantic v2 schemas."""
 
 from __future__ import annotations
 
-from datetime import datetime
 from decimal import Decimal
-from typing import Any, List, Optional
+from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
 
 class OverviewMetricsResponse(BaseModel):
@@ -15,8 +14,6 @@ class OverviewMetricsResponse(BaseModel):
     total_customers: int
     total_products: int
     low_stock_count: int
-    pending_outbox_count: int
-    dead_letter_outbox_count: int
 
 
 class InventoryHealthItem(BaseModel):
@@ -57,25 +54,3 @@ class AnalyticsResponse(BaseModel):
     top_products: List[TopProductItem]
     category_breakdown: List[CategoryBreakdownItem]
     top_customers: List[CustomerAnalyticsItem]
-
-
-class OutboxEventResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    event_id: str
-    event_type: str
-    aggregate_type: str
-    aggregate_id: str
-    payload: Any
-    status: str
-    retry_count: int
-    error_message: Optional[str] = None
-    created_at: Optional[datetime] = None
-    processed_at: Optional[datetime] = None
-
-
-class TrafficPulseResponse(BaseModel):
-    success: bool = True
-    active_requests_1m: int
-    timestamp: str

@@ -21,7 +21,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.exceptions import AuthenticationError, AuthorizationError
-from app.integrations.razorpay import razorpay_client
 from app.repositories.contact_repo import ContactRepository
 from app.repositories.order_repo import OrderRepository
 from app.repositories.product_repo import ProductRepository
@@ -371,9 +370,7 @@ def _verify_form_csrf(request: Request, submitted_token: Optional[str]) -> None:
         raise AuthorizationError("CSRF token missing or invalid.", code="CSRF_INVALID")
 
 
-def _set_browser_auth_cookies(
-    resp: Response, access_token: str, refresh_token: str, expires_in: int
-) -> None:
+def _set_browser_auth_cookie(resp: Response, access_token: str, expires_in: int) -> None:
     settings = get_settings()
     secure = settings.SESSION_COOKIE_SECURE or settings.is_production
     resp.set_cookie(
@@ -384,15 +381,6 @@ def _set_browser_auth_cookies(
         samesite="lax",
         max_age=expires_in,
         path="/",
-    )
-    resp.set_cookie(
-        "refresh_token",
-        refresh_token,
-        httponly=True,
-        secure=secure,
-        samesite="lax",
-        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
-        path="/api/v1/auth",
     )
 
 
@@ -671,12 +659,7 @@ async def cart_page(request: Request) -> HTMLResponse:
 async def payment_page(request: Request) -> Response:
     if not request.session.get("user_id"):
         return RedirectResponse(url="/login", status_code=status.HTTP_302_FOUND)
-    return _render(
-        request,
-        "payment.html",
-        razorpay_key_id=razorpay_client.key_id,
-        demo_payments=razorpay_client.is_demo_mode,
-    )
+    return _render(request, "payment.html")
 
 
 @ui_router.get("/orders", response_class=HTMLResponse)
@@ -818,7 +801,7 @@ async def login_submit(
         return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
 
     try:
-        user, access_token, refresh_token, expires_in = await AuthService(db).authenticate(
+        user, access_token, expires_in = await AuthService(db).authenticate(
             email=email, password=password
         )
     except AuthenticationError as exc:
@@ -853,11 +836,11 @@ async def login_submit(
                 "is_admin": user.role == "admin",
             },
         )
-        _set_browser_auth_cookies(json_resp, access_token, refresh_token, expires_in)
+        _set_browser_auth_cookie(json_resp, access_token, expires_in)
         return json_resp
 
     resp = RedirectResponse(url=redirect_url, status_code=status.HTTP_303_SEE_OTHER)
-    _set_browser_auth_cookies(resp, access_token, refresh_token, expires_in)
+    _set_browser_auth_cookie(resp, access_token, expires_in)
     return resp
 
 
@@ -877,7 +860,7 @@ async def signup_submit(
 ) -> Response:
     _verify_form_csrf(request, csrf_token)
     try:
-        user, access_token, refresh_token, expires_in = await AuthService(db).register(
+        user, access_token, expires_in = await AuthService(db).register(
             name=name, email=email, password=password
         )
     except Exception as exc:
@@ -891,19 +874,15 @@ async def signup_submit(
     _ensure_csrf_token(request)
 
     resp = RedirectResponse(url="/shop", status_code=status.HTTP_303_SEE_OTHER)
-    _set_browser_auth_cookies(resp, access_token, refresh_token, expires_in)
+    _set_browser_auth_cookie(resp, access_token, expires_in)
     return resp
 
 
 @ui_router.get("/logout")
-async def logout_page(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
-    user_id = request.session.get("user_id")
-    if user_id:
-        await AuthService(db).logout(user_id=int(user_id))
+async def logout_page(request: Request) -> Response:
     request.session.clear()
     resp = RedirectResponse(url="/login", status_code=status.HTTP_302_FOUND)
     resp.delete_cookie("access_token", path="/")
-    resp.delete_cookie("refresh_token", path="/api/v1/auth")
     return resp
 
 
@@ -929,7 +908,7 @@ async def admin_login_submit(
 ) -> Response:
     _verify_form_csrf(request, csrf_token)
     try:
-        user, access_token, refresh_token, expires_in = await AuthService(db).authenticate(
+        user, access_token, expires_in = await AuthService(db).authenticate(
             email=email, password=password, require_admin=True
         )
     except AuthenticationError as exc:
@@ -943,7 +922,7 @@ async def admin_login_submit(
     _ensure_csrf_token(request)
 
     resp = RedirectResponse(url="/admin/dashboard", status_code=status.HTTP_303_SEE_OTHER)
-    _set_browser_auth_cookies(resp, access_token, refresh_token, expires_in)
+    _set_browser_auth_cookie(resp, access_token, expires_in)
     return resp
 
 

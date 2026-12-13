@@ -1,10 +1,11 @@
 -r requirements.txt
 
 # Testing
+httpx==0.29.0
 pytest==9.0.2
 pytest-asyncio==1.5.0
 pytest-cov==7.0.0
-testcontainers[postgres,redis]==4.13.3
+testcontainers[postgres]==4.13.3
 
 # Code Quality & Static Analysis
 ruff==0.14.10

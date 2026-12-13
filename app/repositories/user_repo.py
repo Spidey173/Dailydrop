@@ -1,4 +1,4 @@
-"""Async SQLAlchemy 2.0 repository for Users and RefreshTokens."""
+"""Async SQLAlchemy 2.0 repository for Users."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Optional
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.user import RefreshToken, User
+from app.models.user import User
 
 
 class UserRepository:
@@ -66,65 +66,3 @@ class UserRepository:
             select(func.count(User.id)).where(User.role == "customer")
         )
         return int(result.scalar_one() or 0)
-
-    # ------------------------------------------------------------------
-    # Refresh Token Rotation & Revocation
-    # ------------------------------------------------------------------
-
-    async def create_refresh_token(
-        self,
-        *,
-        user_id: int,
-        token_hash: str,
-        family_id: str,
-        expires_at: datetime,
-    ) -> RefreshToken:
-        record = RefreshToken(
-            user_id=user_id,
-            token_hash=token_hash,
-            family_id=family_id,
-            expires_at=expires_at,
-            revoked=False,
-        )
-        self.session.add(record)
-        await self.session.flush()
-        return record
-
-    async def get_refresh_token_by_hash(self, token_hash: str) -> Optional[RefreshToken]:
-        result = await self.session.execute(
-            select(RefreshToken).where(RefreshToken.token_hash == token_hash)
-        )
-        return result.scalar_one_or_none()
-
-    async def revoke_refresh_token(
-        self, token_hash: str, *, replaced_by_hash: Optional[str] = None
-    ) -> None:
-        now = datetime.now(timezone.utc)
-        await self.session.execute(
-            update(RefreshToken)
-            .where(RefreshToken.token_hash == token_hash)
-            .values(
-                revoked=True,
-                revoked_at=now,
-                replaced_by_hash=replaced_by_hash,
-            )
-        )
-        await self.session.flush()
-
-    async def revoke_token_family(self, family_id: str) -> None:
-        now = datetime.now(timezone.utc)
-        await self.session.execute(
-            update(RefreshToken)
-            .where(RefreshToken.family_id == family_id, RefreshToken.revoked.is_(False))
-            .values(revoked=True, revoked_at=now)
-        )
-        await self.session.flush()
-
-    async def revoke_all_user_tokens(self, user_id: int) -> None:
-        now = datetime.now(timezone.utc)
-        await self.session.execute(
-            update(RefreshToken)
-            .where(RefreshToken.user_id == user_id, RefreshToken.revoked.is_(False))
-            .values(revoked=True, revoked_at=now)
-        )
-        await self.session.flush()

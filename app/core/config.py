@@ -17,10 +17,6 @@ def is_weak_key(value: str) -> bool:
     return len(cleaned) < 32 or len(set(cleaned)) < 8
 
 
-def sanitize_redis_url(raw_url: Optional[str]) -> str:
-    return (raw_url or "redis://localhost:6379/0").strip().strip("'\"")
-
-
 def to_async_postgres_url(url: str) -> str:
     for prefix in ("postgresql+psycopg2://", "postgres://", "postgresql://"):
         if url.startswith(prefix):
@@ -52,8 +48,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str = ""
     JWT_SECRET_KEY: Optional[str] = None
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
-    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     SESSION_COOKIE_SECURE: bool = False
     CSRF_ENABLED: bool = True
     CORS_ORIGINS: str = "http://localhost:8000"
@@ -63,23 +58,11 @@ class Settings(BaseSettings):
     DB_POOL_TIMEOUT: int = 30
     DB_POOL_RECYCLE: int = 1800
     DB_ECHO: bool = False
-    REDIS_URL: str = "redis://localhost:6379/0"
-    REDIS_SOCKET_TIMEOUT: float = 1.0
-    CACHE_CATALOG_TTL: int = 600
-    ANALYTICS_CACHE_TTL: int = 120
     IDEMPOTENCY_TTL: int = 86400
     RATE_LIMIT_ENABLED: bool = True
     UPLOAD_FOLDER: str = "static/uploads"
     MAX_FILE_SIZE: int = 5 * 1024 * 1024
     DISABLE_FILE_UPLOADS: bool = False
-    RAZORPAY_KEY_ID: str = ""
-    RAZORPAY_KEY_SECRET: str = ""
-    RAZORPAY_WEBHOOK_SECRET: str = ""
-    DEMO_PAYMENTS: bool = False
-    OTEL_ENABLED: bool = False
-    OTEL_SERVICE_NAME: str = "dailydrop-api"
-    OTEL_EXPORTER_OTLP_ENDPOINT: str = ""
-    METRICS_TOKEN: str = ""
 
     @model_validator(mode="after")
     def _populate_defaults(self) -> "Settings":
@@ -108,10 +91,6 @@ class Settings(BaseSettings):
         return (self.JWT_SECRET_KEY or self.SECRET_KEY or "").strip()
 
     @property
-    def clean_redis_url(self) -> str:
-        return sanitize_redis_url(self.REDIS_URL)
-
-    @property
     def async_database_url(self) -> str:
         return to_async_postgres_url(self.DATABASE_URL)
 
@@ -135,19 +114,6 @@ class Settings(BaseSettings):
                 )
             if not self.DATABASE_URL:
                 raise ValueError("Production requires DATABASE_URL.")
-            if not self.clean_redis_url.startswith(("redis://", "rediss://")):
-                raise ValueError("Production requires a valid REDIS_URL.")
-            if not self.RAZORPAY_WEBHOOK_SECRET.strip():
-                raise ValueError("Production requires RAZORPAY_WEBHOOK_SECRET.")
-            if (
-                self.RAZORPAY_KEY_SECRET
-                and self.RAZORPAY_WEBHOOK_SECRET.strip() == self.RAZORPAY_KEY_SECRET.strip()
-            ):
-                raise ValueError(
-                    "RAZORPAY_WEBHOOK_SECRET must be distinct from RAZORPAY_KEY_SECRET."
-                )
-            if self.DEMO_PAYMENTS:
-                raise ValueError("DEMO_PAYMENTS must be false in production.")
         return True
 
 

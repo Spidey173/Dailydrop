@@ -13,8 +13,6 @@ from app.core.database import get_db
 from app.core.exceptions import PayloadTooLargeError, ValidationError
 from app.dependencies.auth import require_admin
 from app.models.user import User
-from app.repositories.outbox_repo import OutboxRepository
-from app.schemas.admin import OutboxEventResponse, TrafficPulseResponse
 from app.schemas.common import MessageResponse, PaginationMeta
 from app.schemas.contact import ContactListResponse, ContactMessageResponse
 from app.schemas.order import OrderListResponse, OrderResponse, OrderStatusUpdateRequest
@@ -25,10 +23,8 @@ from app.schemas.product import (
     ProductStockUpdateRequest,
     ProductUpdateRequest,
 )
-from app.services.analytics_service import AnalyticsService
 from app.services.contact_service import ContactService
 from app.services.order_service import OrderService
-from app.services.outbox_service import OutboxService
 from app.services.product_service import ProductService
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -304,7 +300,7 @@ async def update_order_status(
 
 
 # ------------------------------------------------------------------
-# Admin Inquiries, Outbox & Traffic Pulse
+# Admin Inquiries
 # ------------------------------------------------------------------
 
 
@@ -347,55 +343,3 @@ async def delete_message(
     service = ContactService(db)
     await service.delete_inquiry(message_id)
     return MessageResponse(success=True, message=f"Message {message_id} deleted.")
-
-
-@router.get(
-    "/outbox",
-    response_model=List[OutboxEventResponse],
-    status_code=status.HTTP_200_OK,
-    summary="Inspect recent transactional outbox events",
-)
-async def list_outbox_events(
-    limit: int = Query(default=50, ge=1, le=200),
-    event_status: Optional[str] = Query(default=None, alias="status"),
-    _admin: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
-) -> List[OutboxEventResponse]:
-    repo = OutboxRepository(db)
-    events = await repo.list_recent(limit=limit, status=event_status)
-    return [OutboxEventResponse.model_validate(e) for e in events]
-
-
-@router.post(
-    "/outbox/process",
-    response_model=dict,
-    status_code=status.HTTP_200_OK,
-    summary="Manually trigger a transactional outbox processing batch",
-)
-async def trigger_outbox_processing(
-    batch_size: int = Query(default=20, ge=1, le=100),
-    _admin: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    service = OutboxService(db)
-    stats = await service.process_pending_events(batch_size=batch_size)
-    return {"success": True, "stats": stats}
-
-
-@router.get(
-    "/traffic/pulse",
-    response_model=TrafficPulseResponse,
-    status_code=status.HTTP_200_OK,
-    summary="Get real-time 1-minute traffic pulse from Redis",
-)
-@router.post(
-    "/traffic/pulse",
-    response_model=TrafficPulseResponse,
-    status_code=status.HTTP_200_OK,
-    include_in_schema=False,
-)
-async def traffic_pulse(
-    _admin: User = Depends(require_admin),
-) -> TrafficPulseResponse:
-    data = await AnalyticsService.get_traffic_pulse()
-    return TrafficPulseResponse(**data)

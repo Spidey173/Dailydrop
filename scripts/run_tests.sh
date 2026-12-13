@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # DailyDrop Automated Test Runner
-# Executes the Pytest suite against ephemeral PostgreSQL + Redis Testcontainers.
+# Executes the Pytest suite against ephemeral PostgreSQL Testcontainers.
 # =============================================================================
 set -e
 
@@ -29,7 +29,7 @@ if command -v node >/dev/null 2>&1; then
     node --test tests/js/*.test.mjs
 fi
 
-echo "Running automated Pytest suite (PostgreSQL 16 + Redis 7 via Testcontainers)..."
+echo "Running automated Pytest suite (PostgreSQL 16 via Testcontainers)..."
 $PYTHON_BIN -m pytest -v --color=yes
 
 echo "==============================================="
