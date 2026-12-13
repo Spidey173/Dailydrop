@@ -412,7 +412,7 @@ function renderChartJSRadar(profile) {
             padding: 8,
             displayColors: false,
             callbacks: {
-              label: function(context) {
+              label: function (context) {
                 return `${context.label}: ${context.raw} / 100`;
               }
             }
@@ -426,7 +426,7 @@ function renderChartJSRadar(profile) {
 }
 
 // Universal showDetails function called by product cards across entire site
-window.showDetails = function(name, priceStr, image, categoryHint = '') {
+window.showDetails = function (name, priceStr, image, categoryHint = '') {
   modalItemQty = 1;
   const qtyEl = document.getElementById('modalQuantity');
   if (qtyEl) qtyEl.innerText = 1;
@@ -479,7 +479,7 @@ window.showDetails = function(name, priceStr, image, categoryHint = '') {
   const imgEl = document.getElementById('modalImage');
   if (imgEl) {
     imgEl.src = image || '/static/product-placeholder.svg';
-    imgEl.onerror = function() { this.onerror = null; this.src = '/static/product-placeholder.svg'; };
+    imgEl.onerror = function () { this.onerror = null; this.src = '/static/product-placeholder.svg'; };
   }
 
   const descEl = document.getElementById('modalDescription');
@@ -526,16 +526,16 @@ window.showDetails = function(name, priceStr, image, categoryHint = '') {
   const modalEl = document.getElementById('productModal');
   if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
     const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
-    
+
     // Bind shown event once to render Chart.js radar cleanly after layout transition
-    const onShown = function() {
+    const onShown = function () {
       modalEl.removeEventListener('shown.bs.modal', onShown);
       renderChartJSRadar(profile);
     };
     modalEl.addEventListener('shown.bs.modal', onShown);
-    
+
     bsModal.show();
-    
+
     // Also trigger rendering after 150ms timeout as fallback for fast opens
     setTimeout(() => {
       renderChartJSRadar(profile);
@@ -547,13 +547,13 @@ window.showDetails = function(name, priceStr, image, categoryHint = '') {
   }
 };
 
-// Also expose legacy function name for backwards compatibility
-window.addToCartFromModal = function() {
+// Alias for modal add-to-cart handler
+window.addToCartFromModal = function () {
   window.addModalItemToCart();
 };
 
 // Add item to cart from modal
-window.addModalItemToCart = function() {
+window.addModalItemToCart = function () {
   const titleEl = document.getElementById('modalTitle');
   const name = titleEl ? titleEl.innerText.trim() : 'Product';
 

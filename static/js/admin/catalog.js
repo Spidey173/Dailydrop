@@ -160,14 +160,14 @@
                 const data = await res.json();
                 container.removeAttribute('data-saving');
 
-                if (data.success) {
+                if (res.ok && data.success !== false) {
                     container.innerHTML = `<span class="price-value">₹${newPrice.toFixed(2)}</span> <i class="fa-solid fa-pen price-edit-icon"></i>`;
                     container.setAttribute('data-price', String(newPrice));
                     const row = document.getElementById(`product-row-${productId}`);
                     if (row) row.setAttribute('data-price', newPrice);
                     showToast(`Updated price to ₹${newPrice.toFixed(2)}!`);
                 } else {
-                    showToast(data.error || 'Failed to update price', true);
+                    showToast((data.error && data.error.message) || data.error || 'Failed to update price', true);
                     cancelPriceEdit(container, oldPrice);
                 }
             } catch (err) {
@@ -201,9 +201,9 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ stock: val })
                 })
-                .then(res => res.json())
-                .then(data => {
-                    if (data.success) {
+                .then(async res => ({ ok: res.ok, data: await res.json() }))
+                .then(({ ok, data }) => {
+                    if (ok && data.success !== false) {
                         showToast(`Stock updated for Product #${productId}: ${val} units`);
                     }
                 })
@@ -278,12 +278,12 @@
                 }
 
                 const data = await res.json();
-                if (res.ok && data.success) {
+                if (res.ok && data.success !== false) {
                     showToast(`Added product "${formData.get('name')}" successfully!`);
                     closeAddModal();
                     setTimeout(() => location.reload(), 700);
                 } else {
-                    showToast(data.error || 'Failed to add product', true);
+                    showToast((data.error && data.error.message) || data.error || 'Failed to add product', true);
                     if (submitBtn) {
                         submitBtn.disabled = false;
                         submitBtn.textContent = 'Save Product';
@@ -345,12 +345,12 @@
                 }
 
                 const data = await res.json();
-                if (res.ok && data.success) {
+                if (res.ok && data.success !== false) {
                     showToast(`Product #${productId} saved permanently!`);
                     closeEditModal();
                     setTimeout(() => location.reload(), 600);
                 } else {
-                    showToast(data.error || 'Failed to update product', true);
+                    showToast((data.error && data.error.message) || data.error || 'Failed to update product', true);
                     if (submitBtn) {
                         submitBtn.disabled = false;
                         submitBtn.textContent = 'Save Changes';

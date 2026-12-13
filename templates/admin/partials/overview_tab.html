@@ -14,20 +14,20 @@
                     </div>
                     <div class="stat-metric">₹{{ "{:,.2f}".format(stats.total_revenue|default(0)|float) }}</div>
                     <div class="stat-trend trend-up">
-                        <i class="fa-solid fa-arrow-trend-up"></i> +25.8% vs Last Month
+                        <i class="fa-solid fa-database"></i> Non-cancelled GMV
                     </div>
                 </div>
 
                 <a href="{{ url_for('admin_orders') }}" class="stat-card" style="text-decoration: none; color: inherit;" title="Open Orders Page">
                     <div class="stat-card-top">
-                        <span class="stat-label">Completed Deliveries</span>
+                        <span class="stat-label">Total Orders</span>
                         <div class="stat-icon-mini amber">
                             <i class="fa-solid fa-truck-fast"></i>
                         </div>
                     </div>
                     <div class="stat-metric">{{ "{:,}".format(stats.total_orders|default(0)|int) }}</div>
                     <div class="stat-trend trend-info">
-                        <i class="fa-solid fa-bolt"></i> 97.9% Under 10 Mins
+                        <i class="fa-solid fa-bolt"></i> View live order status
                     </div>
                 </a>
 
@@ -40,7 +40,7 @@
                     </div>
                     <div class="stat-metric">{{ "{:,}".format(stats.total_users|default(0)|int) }}</div>
                     <div class="stat-trend trend-rose">
-                        <i class="fa-solid fa-repeat"></i> 58.2% Repeat Buyers
+                        <i class="fa-solid fa-user-check"></i> Active customer accounts
                     </div>
                 </div>
 
@@ -53,7 +53,7 @@
                     </div>
                     <div class="stat-metric">₹{{ "{:,.2f}".format(stats.avg_order_value|default(0)|float) }}</div>
                     <div class="stat-trend trend-up">
-                        <i class="fa-solid fa-check"></i> ₹399 Target Baseline
+                        <i class="fa-solid fa-check"></i> Across {{ "{:,}".format(stats.total_orders|default(0)|int) }} orders
                     </div>
                 </div>
 
@@ -100,16 +100,16 @@
                             </div>
                             <span class="playbook-badge warn">VIP Retention</span>
                         </div>
-                        <div class="playbook-title">Bring Back At-Risk Champions</div>
+                        <div class="playbook-title">Customer Segment Insights</div>
                         <div class="playbook-metric" id="playbookAtRiskCount">
-                            {{ at_risk_count|default(47) }} Top Customers Inactive
+                            {{ at_risk_count|default(0) }} Inactive / {{ stats.total_users|default(0)|int }} Customers
                         </div>
                         <div class="playbook-desc">
-                            High-value buyers inactive for 21+ days. Click to view their full names, contact info, and send 1-click WhatsApp win-back credits.
+                            Inspect segmented customer accounts and recent order activity from PostgreSQL.
                         </div>
                         <div class="playbook-footer">
                             <span class="playbook-tag">
-                                <i class="fa-solid fa-bolt"></i> +₹{{ "{:,.0f}".format(at_risk_spend|default(48000)|float) }} at Stake
+                                <i class="fa-solid fa-bolt"></i> ₹{{ "{:,.0f}".format(at_risk_spend|default(0)|float) }} Segment Spend
                             </span>
                             <button type="button" class="playbook-cta-btn" data-action="open-audience-modal" data-segment="at_risk" data-stop-propagation="true">
                                 <i class="fa-solid fa-users-viewfinder"></i> View People &rarr;
@@ -117,47 +117,47 @@
                         </div>
                     </div>
 
-                    <!-- Action 2: Darkstore Fleet Scaling -->
-                    <div class="playbook-card action-card-clickable" data-action="scroll-to-element" data-target="hubOperationsBanner" title="Click to view Darkstore Hub telemetry">
+                    <!-- Action 2: Transactional Outbox Health -->
+                    <div class="playbook-card action-card-clickable" data-action="scroll-to-element" data-target="hubOperationsBanner" title="Click to view operations banner">
                         <div class="playbook-top">
                             <div class="playbook-icon">
                                 <i class="fa-solid fa-stopwatch" style="color: #FF6B4A;"></i>
                             </div>
-                            <span class="playbook-badge accent">Delivery Speed</span>
+                            <span class="playbook-badge accent">Outbox Queue</span>
                         </div>
-                        <div class="playbook-title">Evening Peak Dispatch Auto-Scale</div>
-                        <div class="playbook-metric">6:00 PM &ndash; 9:00 PM Peak</div>
+                        <div class="playbook-title">Transactional Outbox Relay</div>
+                        <div class="playbook-metric">{{ overview.pending_outbox_count|default(0)|int }} Pending Events</div>
                         <div class="playbook-desc">
-                            Peak evening rush across Bangalore &amp; Delhi dark stores. Pre-deploy +35% picker capacity & multi-drop rider batching to protect 98.4% SLA.
+                            Async event relay status with dead-letter tracking for order and refund notifications.
                         </div>
                         <div class="playbook-footer">
                             <span class="playbook-tag">
-                                <i class="fa-solid fa-clock"></i> 7.24 Mins Avg Dispatch
+                                <i class="fa-solid fa-triangle-exclamation"></i> {{ overview.dead_letter_outbox_count|default(0)|int }} Dead-Letter
                             </span>
                             <button type="button" class="playbook-cta-btn" data-action="scroll-to-element" data-target="hubOperationsBanner" data-stop-propagation="true">
-                                <i class="fa-solid fa-truck-fast"></i> Inspect Hubs &rarr;
+                                <i class="fa-solid fa-truck-fast"></i> Inspect Status &rarr;
                             </button>
                         </div>
                     </div>
 
-                    <!-- Action 3: 80/20 Inventory Allocation -->
-                    <div class="playbook-card action-card-clickable" data-action="switch-tab" data-tab="tabCatalog" title="Click to inspect Class A catalog inventory">
+                    <!-- Action 3: Inventory Health -->
+                    <div class="playbook-card action-card-clickable" data-action="switch-tab" data-tab="tabCatalog" title="Click to inspect catalog inventory">
                         <div class="playbook-top">
                             <div class="playbook-icon">
                                 <i class="fa-solid fa-boxes-stacked" style="color: #FBBF24;"></i>
                             </div>
-                            <span class="playbook-badge warn">80/20 Inventory</span>
+                            <span class="playbook-badge warn">Catalog Stock</span>
                         </div>
                         <div class="playbook-title">Restock Priority Items</div>
                         <div class="playbook-metric">
-                            Top {{ (abc_summary[0].count if abc_summary else 18)|default(18) }} SKUs Drive 80% Sales
+                            {{ low_stock|length }} of {{ stats.total_products|default(0)|int }} SKUs Low Stock
                         </div>
                         <div class="playbook-desc">
-                            Maintain strict 3.5-day safety buffer on core beverages & dairy. Restrict capital replenishment on slow movers.
+                            Monitor SKUs at or below 10 units in stock and replenish catalog inventory directly.
                         </div>
                         <div class="playbook-footer">
                             <span class="playbook-tag">
-                                <i class="fa-solid fa-coins"></i> +24% Capital Velocity
+                                <i class="fa-solid fa-boxes-stacked"></i> {{ stats.total_products|default(0)|int }} Active SKUs
                             </span>
                             <button type="button" class="playbook-cta-btn" data-action="switch-tab" data-tab="tabCatalog" data-stop-propagation="true">
                                 <i class="fa-solid fa-boxes-stacked"></i> View Catalog &rarr;
@@ -166,30 +166,34 @@
                     </div>
 
                     <!-- Action 4: Basket Bundling -->
-                    <div class="playbook-card action-card-clickable" data-action="scroll-to-element" data-target="marketBasketCard" title="Click to inspect frequently bought combos">
+                    <div class="playbook-card action-card-clickable" data-action="scroll-to-element" data-target="marketBasketCard" title="Click to inspect co-purchase table">
                         <div class="playbook-top">
                             <div class="playbook-icon">
                                 <i class="fa-solid fa-cart-shopping" style="color: #F43F5E;"></i>
                             </div>
-                            <span class="playbook-badge rose">Cross-Selling</span>
+                            <span class="playbook-badge rose">Top Products</span>
                         </div>
-                        <div class="playbook-title">1-Click Checkout Combos</div>
+                        <div class="playbook-title">Co-Purchase &amp; Basket Pairs</div>
                         <div class="playbook-metric">
-                            {{ (market_basket[0].lift if market_basket else 7.62)|default(7.62) }}x Association Lift
+                            {% if market_basket and market_basket|length > 0 %}
+                            {{ "%.2f"|format(market_basket[0].lift|float) }}x Association Lift
+                            {% else %}
+                            {{ analytics.top_products|default([])|length }} Top-Selling SKUs
+                            {% endif %}
                         </div>
                         <div class="playbook-desc">
                             {% if market_basket and market_basket|length > 0 %}
                             Top co-purchase: <strong>{{ market_basket[0].product_a|truncate(20) }}</strong> + <strong>{{ market_basket[0].product_b|truncate(20) }}</strong>. Prompt at cart to increase basket depth.
                             {% else %}
-                            Prompt customers at checkout with frequent combos to expand average basket depth.
+                            Multi-item checkout pairs appear here once order history grows.
                             {% endif %}
                         </div>
                         <div class="playbook-footer">
                             <span class="playbook-tag">
-                                <i class="fa-solid fa-chart-line"></i> +₹65 Target AOV Lift
+                                <i class="fa-solid fa-chart-line"></i> Live PostgreSQL Data
                             </span>
                             <button type="button" class="playbook-cta-btn" data-action="scroll-to-element" data-target="marketBasketCard" data-stop-propagation="true">
-                                <i class="fa-solid fa-basket-shopping"></i> View Combos &rarr;
+                                <i class="fa-solid fa-basket-shopping"></i> View Pairs &rarr;
                             </button>
                         </div>
                     </div>
@@ -200,12 +204,12 @@
             <div class="ops-telemetry-banner" id="hubOperationsBanner">
                 <div class="ops-left">
                     <span class="sla-gauge-badge">
-                        <i class="fa-solid fa-clock"></i> 7.24 MINS AVG TIME
+                        <i class="fa-solid fa-gauge-high"></i> LIVE REDIS TELEMETRY
                     </span>
                     <div>
-                        <strong style="color: #FFFFFF; font-size: 0.92rem;">Dark Store 10-Minute Delivery Tracking</strong>
+                        <strong style="color: #FFFFFF; font-size: 0.92rem;">Operations &amp; Outbox Telemetry</strong>
                         <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 1px;">
-                            Active delivery dispatch across Bangalore, Delhi-NCR, Mumbai, Hyderabad &amp; Pune
+                            Pending outbox: {{ overview.pending_outbox_count|default(0)|int }} &middot; Dead-letter: {{ overview.dead_letter_outbox_count|default(0)|int }}
                         </div>
                     </div>
                 </div>
@@ -215,19 +219,15 @@
                         {{ hub.city }}: <strong>{{ "{:,}".format(hub.orders) }} orders</strong> (<span class="hub-sla">{{ hub.sla_pct }}%</span> on-time)
                     </span>
                     {% else %}
-                    <span class="hub-pill">Bangalore: <strong>1,179 orders</strong> (<span class="hub-sla">98.3%</span>)</span>
-                    <span class="hub-pill">Delhi-NCR: <strong>753 orders</strong> (<span class="hub-sla">98.0%</span>)</span>
-                    <span class="hub-pill">Mumbai: <strong>591 orders</strong> (<span class="hub-sla">98.6%</span>)</span>
-                    <span class="hub-pill">Hyderabad: <strong>419 orders</strong> (<span class="hub-sla">96.9%</span>)</span>
-                    <span class="hub-pill">Pune: <strong>266 orders</strong> (<span class="hub-sla">97.0%</span>)</span>
+                    <span class="hub-pill">No city-level hub breakdown recorded yet.</span>
                     {% endfor %}
                 </div>
                 <div class="ops-actions" style="display: flex; align-items: center; gap: 8px;">
-                    <span class="live-traffic-badge" title="Background traffic heartbeat keeps order volume fresh 24/7">
-                        <span class="pulse-dot"></span> Traffic Engine: LIVE
+                    <span class="live-traffic-badge" title="1-minute Redis request pulse endpoint">
+                        <span class="pulse-dot"></span> Traffic Pulse: READY
                     </span>
-                    <button class="btn btn-traffic" id="trafficPulseBtn" data-action="trigger-traffic-pulse" title="Instantly spawn a live simulated order in PostgreSQL">
-                        <i class="fa-solid fa-bolt"></i> <span>Spawn Live Order</span>
+                    <button class="btn btn-traffic" id="trafficPulseBtn" data-action="trigger-traffic-pulse" title="Check live 1-minute request pulse from Redis">
+                        <i class="fa-solid fa-bolt"></i> <span>Check Traffic Pulse</span>
                     </button>
                 </div>
             </div>
@@ -277,22 +277,22 @@
                     <div class="trio-canvas-box" data-action="open-audience-modal" data-segment="all" style="cursor: pointer;" title="Click to view all segmented customers">
                         <canvas id="rfmSegmentsChart"></canvas>
                         <div class="donut-center-badge">
-                            <span class="donut-val">{{ stats.total_users|default(252) }}</span>
+                            <span class="donut-val">{{ stats.total_users|default(0) }}</span>
                             <span class="donut-lbl">CUSTOMERS</span>
                         </div>
                     </div>
                     <div class="trio-legend-stats">
                         <div class="legend-row" data-action="open-audience-modal" data-segment="vip" style="cursor: pointer;" title="Click to inspect VIP Champions">
                             <span class="legend-label"><span class="legend-dot" style="background: #FF6B4A;"></span> VIP Champions (High Spend)</span>
-                            <strong>{{ vip_count|default(35) }} users &rarr;</strong>
+                            <strong>{{ vip_count|default(0) }} users &rarr;</strong>
                         </div>
                         <div class="legend-row" data-action="open-audience-modal" data-segment="loyal" style="cursor: pointer;" title="Click to inspect Loyal Regulars">
                             <span class="legend-label"><span class="legend-dot" style="background: #FBBF24;"></span> Loyal Regulars (Frequent)</span>
-                            <strong>{{ (loyal_customers|default([])|length)|default(68) }} users &rarr;</strong>
+                            <strong>{{ (loyal_customers|default([])|length) }} users &rarr;</strong>
                         </div>
-                        <div class="legend-row" data-action="open-audience-modal" data-segment="at_risk" style="cursor: pointer;" title="Click to inspect At-Risk Customers needing win-back">
-                            <span class="legend-label"><span class="legend-dot" style="background: #F43F5E;"></span> At-Risk (Needs Win-Back)</span>
-                            <strong style="color: #FDA4AF;">{{ at_risk_count|default(47) }} users &rarr;</strong>
+                        <div class="legend-row" data-action="open-audience-modal" data-segment="at_risk" style="cursor: pointer;" title="Click to inspect At-Risk Customers">
+                            <span class="legend-label"><span class="legend-dot" style="background: #F43F5E;"></span> At-Risk (Inactive)</span>
+                            <strong style="color: #FDA4AF;">{{ at_risk_count|default(0) }} users &rarr;</strong>
                         </div>
                     </div>
                 </div>
@@ -302,32 +302,39 @@
                     <div class="chart-header">
                         <h3>
                             <i class="fa-solid fa-boxes-stacked" style="color: var(--accent-peach);"></i>
-                            Inventory Sales Contribution (80/20)
+                            Catalog Stock Health
                         </h3>
                         <span class="chart-meta-pill">
-                            {{ products|length|default(241) }} Total Products
+                            {{ products|length|default(0) }} Total Products
                         </span>
                     </div>
                     <div class="trio-canvas-box">
                         <canvas id="abcInventoryChart"></canvas>
                         <div class="donut-center-badge">
-                            <span class="donut-val">{{ products|length|default(241) }}</span>
+                            <span class="donut-val">{{ products|length|default(0) }}</span>
                             <span class="donut-lbl">ITEMS</span>
                         </div>
                     </div>
                     <div class="trio-legend-stats">
+                        {% for tier in abc_summary %}
                         <div class="legend-row">
-                            <span class="legend-label"><span class="legend-dot" style="background: #FF6B4A;"></span> Top Sellers (Class A)</span>
-                            <strong>18 SKUs (80% of sales)</strong>
+                            <span class="legend-label"><span class="legend-dot" style="background: #FF6B4A;"></span> {{ tier.abc_class }}</span>
+                            <strong>{{ tier.count }} SKUs (₹{{ "{:,.0f}".format(tier.revenue|float) }})</strong>
+                        </div>
+                        {% else %}
+                        <div class="legend-row">
+                            <span class="legend-label"><span class="legend-dot" style="background: #FF6B4A;"></span> Active Catalog SKUs</span>
+                            <strong>{{ stats.total_products|default(0)|int }} SKUs</strong>
                         </div>
                         <div class="legend-row">
-                            <span class="legend-label"><span class="legend-dot" style="background: #FBBF24;"></span> Steady Movers (Class B)</span>
-                            <strong>68 SKUs (15% of sales)</strong>
+                            <span class="legend-label"><span class="legend-dot" style="background: #FBBF24;"></span> Low Stock (&le; 10)</span>
+                            <strong>{{ low_stock|length }} SKUs</strong>
                         </div>
                         <div class="legend-row">
-                            <span class="legend-label"><span class="legend-dot" style="background: #8B5CF6;"></span> Slow Movers (Class C)</span>
-                            <strong>155 SKUs (5% of sales)</strong>
+                            <span class="legend-label"><span class="legend-dot" style="background: #8B5CF6;"></span> Categories Tracked</span>
+                            <strong>{{ analytics.category_breakdown|default([])|length }} categories</strong>
                         </div>
+                        {% endfor %}
                     </div>
                 </div>
 
@@ -458,7 +465,7 @@
                             <span style="display: inline-flex; align-items: center; gap: 4px;"><span style="width: 8px; height: 8px; border-radius: 2px; background: rgba(244, 63, 94, 0.25);"></span> &lt;50% Churn</span>
                         </div>
                         <span style="color: var(--accent-peach); font-weight: 600;">
-                            <i class="fa-solid fa-circle-check"></i> 59.3% 6-Month Retention
+                            <i class="fa-solid fa-circle-check"></i> Live PostgreSQL Aggregation
                         </span>
                     </div>
                 </div>
@@ -549,9 +556,9 @@
                     </div>
 
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; font-size: 0.72rem; color: var(--text-muted); padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.05);">
-                        <span>Calculated from 3,300+ multi-item checkouts</span>
+                        <span>Calculated from live PostgreSQL orders</span>
                         <span style="color: var(--accent-peach); font-weight: 600;">
-                            <i class="fa-solid fa-bolt"></i> +18% Cross-Sell Conversion
+                            <i class="fa-solid fa-bolt"></i> {{ market_basket|length }} Co-Purchase Pairs
                         </span>
                     </div>
                 </div>

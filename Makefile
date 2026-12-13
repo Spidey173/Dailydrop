@@ -1,38 +1,31 @@
-.PHONY: run worker relay migrate seed test test-js lint format audit ci
+.PHONY: install dev migrate seed test test-js lint format typecheck worker
 
-PYTHON ?= python3
+install:
+	pip install -r requirements-dev.txt
 
-run:
-	$(PYTHON) app.py
+dev:
+	uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 worker:
-	$(PYTHON) worker.py
-
-relay:
-	$(PYTHON) outbox_relay.py
+	python -m app.tasks.outbox_worker
 
 migrate:
-	$(PYTHON) -m migrations.runner
+	alembic upgrade head
 
 seed:
-	$(PYTHON) seed.py
+	python seed.py
 
 test:
-	$(PYTHON) -m pytest -v --cov --cov-report=term-missing --cov-fail-under=67
+	pytest --cov=app --cov-report=term-missing --cov-fail-under=80
 
 test-js:
 	node --test tests/js/*.test.mjs
 
 lint:
-	ruff check .
-	black --check .
-	mypy core/ services/ repositories/
-
-audit:
-	pip-audit -r requirements.txt
+	ruff check app/ tests/ seed.py
 
 format:
-	black .
-	ruff check --fix .
+	black app/ tests/ seed.py
 
-ci: lint audit test-js test
+typecheck:
+	mypy app/

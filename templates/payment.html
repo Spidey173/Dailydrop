@@ -641,9 +641,9 @@
             orderItemsDiv.insertAdjacentHTML('beforeend', itemHTML);
         });
 
-        // Compute pricing breakdown (Free delivery for orders >= Rs. 500)
+        // Compute pricing breakdown (matches app/services/pricing_service.py)
         const subtotal = total;
-        const fee = subtotal >= 500 ? 0 : 30;
+        const fee = subtotal >= 499 ? 0 : 29;
         const finalTotal = subtotal + fee;
 
         orderTotalSpan.textContent = `Rs. ${finalTotal.toFixed(2)}`;
@@ -719,7 +719,7 @@
                 document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ||
                 window.CSRF_TOKEN ||
                 '';
-            const verifyResp = await fetch('/api/verify-payment', {
+            const verifyResp = await fetch('/api/v1/payments/verify', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -864,7 +864,7 @@
                 confirmBtn.disabled = true;
                 confirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Initializing Payment Gateway...';
 
-                const orderInitResp = await fetch('/api/create-order', {
+                const orderInitResp = await fetch('/api/v1/payments/create-order', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -979,7 +979,7 @@
                 confirmBtn.disabled = true;
                 confirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Placing Order...';
 
-                const response = await fetch('/place_order', {
+                const response = await fetch('/api/v1/checkout/cod', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',

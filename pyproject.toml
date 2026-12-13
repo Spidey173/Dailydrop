@@ -1,40 +1,50 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "dailydrop"
-version = "0.1.0"
+version = "1.0.0"
+description = "Asynchronous FastAPI backend for DailyDrop quick-commerce."
 requires-python = ">=3.11"
-dependencies = [
-    "flask>=3.0.0",
-    "werkzeug==3.1.9",
-    "jinja2==3.1.6",
-    "markupsafe==3.0.2",
-    "click==8.2.1",
-    "itsdangerous==2.2.0",
-    "python-dotenv==1.2.4",
-    "gunicorn==23.0.0",
-    "flask-wtf==1.2.1",
-    "flask-limiter==3.5.0",
-    "psycopg2-binary>=2.9.9",
-    "requests>=2.28.0",
-    "redis>=5.0.0",
-    "rq>=1.15.0",
-    "pillow>=10.0.0",
-]
-
-[tool.ruff]
-target-version = "py311"
-line-length = 120
-exclude = ["venv", ".venv", "dailydrop16", "analytics/notebooks"]
-
-[tool.ruff.lint]
-select = ["E9", "F401", "F63", "F7", "F811", "F821", "F841"]
 
 [tool.black]
-line-length = 120
+line-length = 100
 target-version = ["py311"]
 extend-exclude = '''
-/(venv|\.venv|dailydrop16)/
+/(
+  venv
+  | .venv
+  | alembic/versions
+)/
 '''
 
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = ["venv", ".venv", "alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501", "E402"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+force-sort-within-sections = true
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true
+exclude = "(venv|\\.venv|alembic/versions)"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-v --tb=short"
+
 [tool.coverage.run]
-source = ["app", "core", "blueprints", "services", "repositories", "migrations"]
-omit = ["tests/*", "venv/*", ".venv/*"]
+concurrency = ["greenlet", "thread"]
+omit = ["app/tasks/outbox_worker.py"]

@@ -141,8 +141,11 @@
       const res = await fetch(`/api/v1/products/search?q=${encodeURIComponent(query)}&limit=7`);
       if (res.ok) {
         const data = await res.json();
-        if (data.success && Array.isArray(data.results)) {
-          results = data.results;
+        const list = Array.isArray(data.products)
+          ? data.products
+          : (Array.isArray(data.results) ? data.results : null);
+        if (data.success !== false && list) {
+          results = list;
         }
       }
     } catch (err) {
@@ -206,6 +209,7 @@
       const priceVal = numPrice.toFixed(2);
       const prodTitle = item.name || item.title || 'Product';
       const cleanName = escapeHtml(prodTitle);
+      const imageSrc = escapeHtml(item.image_path || item.image || '/static/product-placeholder.svg');
 
       itemEl.innerHTML = `
         <img src="${imageSrc}" alt="${cleanName}" class="suggestion-thumb" data-fallback-src="/static/product-placeholder.svg" />

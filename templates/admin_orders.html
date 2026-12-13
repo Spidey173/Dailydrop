@@ -978,11 +978,11 @@
                     body: JSON.stringify({ status: newStatus })
                 });
                 const data = await res.json();
-                if (data.success) {
+                if (res.ok && data.success !== false) {
                     showToast(`Order #ORD-${orderId} updated to "${newStatus}"!`);
                     recalculateFilterCounts();
                 } else {
-                    showToast(data.error || 'Failed to update order status', true);
+                    showToast((data.error && data.error.message) || data.error || 'Failed to update order status', true);
                 }
             } catch (e) {
                 showToast('Server error updating order status', true);

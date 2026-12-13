@@ -1,0 +1,1 @@
+"""DailyDrop FastAPI backend package."""

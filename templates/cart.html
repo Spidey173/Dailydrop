@@ -451,7 +451,7 @@
           </div>
           <div class="summary-row">
             <span>Delivery Partner Fee</span>
-            <span id="deliveryFee">Rs. 30.00</span>
+            <span id="deliveryFee">Rs. 29.00</span>
           </div>
           <div class="summary-row total">
             <span>Grand Total</span>
@@ -568,9 +568,9 @@
             cartItemsDiv.appendChild(itemDiv);
         });
 
-        // Compute pricing breakdown
+        // Compute pricing breakdown (matches app/services/pricing_service.py)
         const subtotal = grandTotal;
-        const fee = subtotal >= 500 ? 0 : 30; // Free delivery for orders >= 500
+        const fee = subtotal >= 499 ? 0 : 29; // Free delivery for orders >= 499
         const total = subtotal + fee;
 
         document.getElementById('subtotalPrice').innerText = `Rs. ${subtotal.toFixed(2)}`;

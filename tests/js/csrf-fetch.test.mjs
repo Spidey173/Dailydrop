@@ -75,7 +75,8 @@ test("csrfFetch does NOT inject X-CSRFToken on GET or default method", async () 
 const ALLOWED_RAW_MUTATING_FETCH_FILES = new Set([
     "static/js/admin/common.js", // defines csrfFetch wrapper itself (calls fetch(url, opts))
     "static/js/wishlist.js", // storefront script; explicitly sets X-CSRFToken on toggle/remove
-    "templates/payment.html", // checkout page; explicitly sets X-CSRFToken on create-order/verify/place_order
+    "templates/payment.html", // checkout page; explicitly sets X-CSRFToken on /api/v1/* checkout/payment calls
+    "templates/orders.html", // orders page; explicitly sets X-CSRFToken on /api/v1/orders/*/delivery-sync
     "templates/login.html", // login page; explicitly sets X-CSRFToken + csrf_token on auth.login
     "templates/admin_inquiries.html", // standalone inquiries page without common.js; explicitly sets X-CSRFToken
     "templates/admin_orders.html", // standalone orders page without common.js; explicitly sets X-CSRFToken

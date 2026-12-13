@@ -849,10 +849,15 @@
                     });
                     if (step4) step4.classList.add('active');
 
-                    // If auto-transitioned on client, trigger silent background sync to update server DB
-                    if (tracker.getAttribute('data-synced') !== 'true') {
+                    // If auto-transitioned on client, sync elapsed SLA to update server DB
+                    if (tracker.getAttribute('data-status') !== 'Delivered' && tracker.getAttribute('data-synced') !== 'true') {
                         tracker.setAttribute('data-synced', 'true');
-                        fetch(`/api/v1/orders/${orderId}/status`, { credentials: 'same-origin' }).catch(() => {});
+                        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                        fetch(`/api/v1/orders/${orderId}/delivery-sync`, {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: csrfToken ? { 'X-CSRFToken': csrfToken } : {},
+                        }).catch(() => {});
                     }
                     return;
                 }

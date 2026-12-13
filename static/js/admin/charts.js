@@ -101,8 +101,8 @@
                 const rfmDataEl = document.getElementById('rfm-summary-data');
                 const rfmList = rfmDataEl ? JSON.parse(rfmDataEl.textContent || '[]') : [];
                 
-                const labels = rfmList.length > 0 ? rfmList.map(r => r.segment) : ['Champions (VIP)', 'Loyal Regulars', 'At Risk', 'Hibernating', 'Recent'];
-                const values = rfmList.length > 0 ? rfmList.map(r => r.count) : [35, 68, 47, 54, 38];
+                const labels = rfmList.map(r => r.segment);
+                const values = rfmList.map(r => r.count);
 
                 window.rfmChartInstance = new Chart(rfmCanvas, {
                     type: 'doughnut',
@@ -147,8 +147,8 @@
                 const abcDataEl = document.getElementById('abc-summary-data');
                 const abcList = abcDataEl ? JSON.parse(abcDataEl.textContent || '[]') : [];
 
-                const labels = abcList.length > 0 ? abcList.map(a => a.abc_class) : ['Class A (80% GMV)', 'Class B (15% GMV)', 'Class C (5% GMV)'];
-                const values = abcList.length > 0 ? abcList.map(a => parseFloat(a.revenue)) : [1270725, 241594, 81485];
+                const labels = abcList.map(a => a.abc_class);
+                const values = abcList.map(a => parseFloat(a.revenue));
 
                 window.abcChartInstance = new Chart(abcCanvas, {
                     type: 'doughnut',

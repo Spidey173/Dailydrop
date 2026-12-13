@@ -1,9 +1,12 @@
-# Development and testing dependencies
-testcontainers[postgres,redis]>=4.0.0
-psycopg2-binary>=2.9.9
-pytest>=7.4.0
-pytest-cov>=4.1.0
-ruff>=0.4.0
-black>=24.0.0
-mypy>=1.10.0
-pip-audit>=2.7.0
+-r requirements.txt
+
+# Testing
+pytest==9.0.2
+pytest-asyncio==1.5.0
+pytest-cov==7.0.0
+testcontainers[postgres,redis]==4.13.3
+
+# Code Quality & Static Analysis
+ruff==0.14.10
+black==25.12.0
+mypy==1.19.1

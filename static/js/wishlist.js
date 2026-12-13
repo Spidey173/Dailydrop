@@ -10,8 +10,9 @@ async function initWishlist() {
     const res = await fetch('/api/v1/wishlist/ids');
     if (!res.ok) return;
     const data = await res.json();
-    if (data.success && Array.isArray(data.ids)) {
-      window.wishlistProductIds = new Set(data.ids.map(Number));
+    const rawIds = Array.isArray(data.product_ids) ? data.product_ids : data.ids;
+    if (data.success && Array.isArray(rawIds)) {
+      window.wishlistProductIds = new Set(rawIds.map(Number));
       updateWishlistNavbarBadge(data.count || window.wishlistProductIds.size);
       updateWishlistHeartButtons();
     }

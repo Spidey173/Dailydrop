@@ -6,7 +6,7 @@
     "use strict";
 
     /**
-     * Interpret the HTTP status and JSON body returned by POST /api/verify-payment.
+     * Interpret the HTTP status and JSON body returned by POST /api/v1/payments/verify.
      *
      * @param {number} httpStatus
      * @param {object} data
@@ -15,6 +15,19 @@
      */
     function interpretVerifyResponse(httpStatus, data, fallbackPaymentId) {
         const safeData = data && typeof data === "object" ? data : {};
+        const nestedErr =
+            safeData.error && typeof safeData.error === "object" ? safeData.error : null;
+        const errMessage =
+            safeData.message ||
+            (nestedErr ? nestedErr.message : null) ||
+            (typeof safeData.error === "string" ? safeData.error : null);
+        const errCode = nestedErr ? nestedErr.code : safeData.code;
+        const isRetryable =
+            safeData.retryable === true || (nestedErr ? nestedErr.retryable === true : false);
+        const refundStatus =
+            safeData.refund_status ||
+            (nestedErr ? nestedErr.refund_status : null) ||
+            (errCode === "INSUFFICIENT_STOCK" ? "INITIATED" : null);
         const paymentId = String(safeData.payment_id || fallbackPaymentId || "");
         const idDisplay = paymentId || "unavailable";
 
@@ -28,7 +41,7 @@
             };
         }
 
-        if (httpStatus === 503 || safeData.retryable === true) {
+        if (httpStatus === 503 || isRetryable) {
             return {
                 kind: "retry",
                 title: "Order Confirmation Delayed",
@@ -41,7 +54,7 @@
             };
         }
 
-        if (httpStatus === 500 || safeData.refund_status === "FAILED") {
+        if (httpStatus === 500 || refundStatus === "FAILED") {
             return {
                 kind: "contact_support",
                 title: "Action Required — Contact Support",
@@ -56,8 +69,8 @@
         }
 
         if (
-            (httpStatus === 400 || httpStatus === 403 || httpStatus === 422) &&
-            safeData.refund_status === "INITIATED"
+            (httpStatus === 400 || httpStatus === 403 || httpStatus === 409 || httpStatus === 422) &&
+            refundStatus === "INITIATED"
         ) {
             return {
                 kind: "refund_initiated",
@@ -74,7 +87,7 @@
         return {
             kind: "failed",
             title: "Unable to Complete Order",
-            message: safeData.message || safeData.error || "Please try again or contact support.",
+            message: errMessage || "Please try again or contact support.",
             retryable: false,
             paymentId: paymentId,
         };

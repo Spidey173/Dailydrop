@@ -1,15 +1,37 @@
-Flask>=3.0.0
-Werkzeug==3.1.9
-Jinja2==3.1.6
-MarkupSafe==3.0.2
-click==8.2.1
-itsdangerous==2.2.0
-python-dotenv==1.2.4
+# Core FastAPI & ASGI Server
+fastapi==0.167.0
+uvicorn[standard]==0.56.0
 gunicorn==23.0.0
-Flask-WTF==1.2.1
-Flask-Limiter==3.5.0
-psycopg2-binary>=2.9.9
-requests>=2.28.0
-redis>=5.0.0
-rq>=1.15.0
-Pillow>=10.0.0
+python-multipart==0.0.34
+jinja2==3.1.6
+itsdangerous==2.2.0
+
+# Pydantic v2 & Settings
+pydantic==2.14.4
+pydantic-settings==2.16.4
+email-validator==2.4.0
+
+# Async Database & Migrations (SQLAlchemy 2.0 + asyncpg + Alembic)
+sqlalchemy[asyncio]==2.1.10
+asyncpg==0.32.0
+alembic==1.20.1
+
+# Async HTTP Client & Redis
+httpx==0.29.0
+redis==7.1.0
+
+# Authentication & Security
+pyjwt==2.15.1
+argon2-cffi==25.1.0
+
+# Image Validation
+pillow==12.1.1
+
+# Observability (Prometheus & OpenTelemetry)
+prometheus-client==0.26.0
+opentelemetry-api==1.46.1
+opentelemetry-sdk==1.46.1
+opentelemetry-instrumentation-fastapi==0.67b1
+opentelemetry-instrumentation-httpx==0.67b1
+opentelemetry-instrumentation-sqlalchemy==0.67b1
+python-dotenv==1.2.4

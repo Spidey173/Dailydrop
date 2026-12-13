@@ -1,351 +1,244 @@
 """
-Pytest configuration with ephemeral PostgreSQL + Redis via Testcontainers.
-Runs every test against real Postgres 16 and Redis 7 for 100% dialect fidelity.
-Requires Docker to be running.
+Pytest configuration and async fixtures for DailyDrop FastAPI test suite.
+
+Runs against real PostgreSQL 16 and Redis:
+- Uses `TEST_DATABASE_URL` and `TEST_REDIS_URL` when provided (local or CI services).
+- Falls back to Testcontainers (Postgres + Redis) automatically when env vars are unset.
 """
 
-import sys
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+from decimal import Decimal
 import os
-import json
-import logging
+import subprocess
+import sys
+from typing import Any, Dict, List
 
-# Ensure testing mode is active before any test module imports app.py
-os.environ["FLASK_ENV"] = "testing"
-from unittest.mock import MagicMock
-
+import httpx
 import pytest
-from psycopg2 import pool
+import pytest_asyncio
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from testcontainers.community.postgres import PostgresContainer
-from testcontainers.community.redis import RedisContainer
+from app.core.config import Settings, clear_settings_cache
+from app.core.database import db_manager
+from app.core.security import create_access_token, hash_password
+from app.dependencies.rate_limit import clear_memory_rate_limits
+from app.integrations.razorpay import razorpay_client
+from app.integrations.redis import redis_manager
+from app.main import create_app
+from app.models.product import Product
+from app.models.user import User
 
-# Add root project directory to sys.path
-ROOT_DIR = os.path.abspath(os.path.dirname(__file__))
-if ROOT_DIR not in sys.path:
-    sys.path.insert(0, ROOT_DIR)
-
-logger = logging.getLogger(__name__)
-
-
-# =============================================================================
-# Session-scoped Testcontainers: Postgres + Redis
-# =============================================================================
+_TEST_SECRET_KEY = "test-super-secret-key-for-dailydrop-at-least-32-chars"
+_TEST_JWT_SECRET = "test-jwt-signing-key-for-dailydrop-at-least-32-chars"
+_TEST_RZP_SECRET = "test_razorpay_key_secret_123456"
+_TEST_WEBHOOK_SECRET = "test_razorpay_webhook_secret_987654"
 
 
 @pytest.fixture(scope="session")
-def _postgres_container():
-    """Start a Postgres 16 container once per test session."""
-    container = PostgresContainer(
-        image="postgres:16-alpine",
-        username="test_user",
-        password="test_password",
-        dbname="dailydrop_test",
+def test_infra_urls() -> Dict[str, str]:
+    """Provide PostgreSQL and Redis URLs, running Alembic upgrade head once per session."""
+    db_url = os.environ.get("TEST_DATABASE_URL", "").strip()
+    redis_url = os.environ.get("TEST_REDIS_URL", "").strip()
+
+    containers: List[Any] = []
+    if not db_url:
+        from testcontainers.postgres import PostgresContainer
+
+        pg = PostgresContainer("postgres:16-alpine")
+        pg.start()
+        containers.append(pg)
+        db_url = pg.get_connection_url().replace("postgresql+psycopg2://", "postgresql://")
+
+    if not redis_url:
+        from testcontainers.redis import RedisContainer
+
+        rc = RedisContainer("redis:7-alpine")
+        rc.start()
+        containers.append(rc)
+        redis_url = f"redis://{rc.get_container_host_ip()}:{rc.get_exposed_port(6379)}/0"
+
+    # Run Alembic migrations against the test database
+    env = os.environ.copy()
+    env["DATABASE_URL"] = db_url
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        check=True,
+        env=env,
     )
-    container.start()
-    yield container
-    container.stop()
 
+    yield {"database_url": db_url, "redis_url": redis_url}
 
-@pytest.fixture(scope="session")
-def _redis_container():
-    """Start a Redis 7 container once per test session."""
-    container = RedisContainer(image="redis:7-alpine")
-    container.start()
-    yield container
-    container.stop()
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _setup_test_infrastructure(_postgres_container, _redis_container):
-    """
-    Session-level autouse fixture:
-    1. Points database module at the Postgres testcontainer via a real ThreadedConnectionPool.
-    2. Runs all migrations via migrations.runner (single source of truth for schema).
-    3. Seeds users and products via seed.py.
-    4. Points RedisService at the Redis testcontainer.
-    5. Mocks TaskService.get_queue for offline task dispatch.
-    """
-    pg = _postgres_container
-    redis_ctr = _redis_container
-
-    # Build DSN for psycopg2
-    pg_url = pg.get_connection_url()
-    # testcontainers returns a SQLAlchemy-style URL; convert to psycopg2 DSN
-    # e.g. postgresql+psycopg2://user:pass@host:port/db -> postgresql://user:pass@host:port/db
-    dsn = pg_url.replace("postgresql+psycopg2://", "postgresql://")
-
-    # Set env vars so config.py and other modules pick them up
-    os.environ["DATABASE_URL"] = dsn
-    os.environ["FLASK_ENV"] = "testing"
-    os.environ["SECRET_KEY"] = "test-mock-secret-key-32bytes-secure-pytest"
-
-    # Redis URL
-    redis_host = redis_ctr.get_container_host_ip()
-    redis_port = redis_ctr.get_exposed_port(6379)
-    redis_url = f"redis://{redis_host}:{redis_port}/0"
-    os.environ["REDIS_URL"] = redis_url
-
-    # --- Initialize database module with real Postgres pool ---
-    from core import database
-
-    # Close any existing pool
-    if database._db_pool and not database._db_pool.closed:
+    for container in containers:
         try:
-            database._db_pool.closeall()
+            container.stop()
         except Exception:
             pass
 
-    test_pool = pool.ThreadedConnectionPool(
-        minconn=2,
-        maxconn=15,
-        dsn=dsn,
+
+@pytest.fixture(scope="session")
+def test_settings(test_infra_urls: Dict[str, str]) -> Settings:
+    os.environ["APP_ENV"] = "testing"
+    os.environ["TESTING"] = "true"
+    os.environ["DATABASE_URL"] = test_infra_urls["database_url"]
+    os.environ["REDIS_URL"] = test_infra_urls["redis_url"]
+    os.environ["SECRET_KEY"] = _TEST_SECRET_KEY
+    os.environ["JWT_SECRET_KEY"] = _TEST_JWT_SECRET
+    os.environ["RAZORPAY_KEY_ID"] = "rzp_test_key_id"
+    os.environ["RAZORPAY_KEY_SECRET"] = _TEST_RZP_SECRET
+    os.environ["RAZORPAY_WEBHOOK_SECRET"] = _TEST_WEBHOOK_SECRET
+    os.environ["DEMO_PAYMENTS"] = "false"
+    os.environ["RATE_LIMIT_ENABLED"] = "false"
+    clear_settings_cache()
+    return Settings()
+
+
+@pytest_asyncio.fixture(scope="function")
+async def app_instance(test_settings: Settings):
+    """Initialize fresh FastAPI app, async DB engine, Redis client, and clean tables per test."""
+    db_manager.init(test_settings, use_null_pool=True)
+    await redis_manager.init(test_settings)
+    razorpay_client.init(test_settings)
+
+    # Clean all tables and Redis state before each test
+    async with db_manager.session_factory() as session:
+        await session.execute(
+            text(
+                "TRUNCATE TABLE idempotency_keys, refresh_tokens, outbox_events, "
+                "contact_messages, wishlist, pending_orders, order_items, orders, "
+                "products, users RESTART IDENTITY CASCADE"
+            )
+        )
+        await session.commit()
+
+    if redis_manager.client is not None:
+        await redis_manager.client.flushdb()
+    clear_memory_rate_limits()
+
+    application = create_app(test_settings)
+    yield application
+
+    await razorpay_client.close()
+    await redis_manager.close()
+    await db_manager.dispose()
+
+
+@pytest_asyncio.fixture(scope="function")
+async def client(app_instance) -> AsyncGenerator[httpx.AsyncClient, None]:
+    transport = httpx.ASGITransport(app=app_instance)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as ac:
+        yield ac
+
+
+@pytest_asyncio.fixture(scope="function")
+async def db_session(app_instance) -> AsyncGenerator[AsyncSession, None]:
+    async with db_manager.session_factory() as session:
+        yield session
+
+
+@pytest_asyncio.fixture(scope="function")
+async def customer_auth(app_instance) -> Dict[str, Any]:
+    async with db_manager.session_factory() as session:
+        user = User(
+            name="Alice Customer",
+            email="alice@dailydrop.test",
+            password=hash_password("CustomerPass1"),
+            role="customer",
+        )
+        session.add(user)
+        await session.commit()
+        await session.refresh(user)
+
+    token, _ = create_access_token(
+        user_id=user.id, email=user.email, role=user.role, name=user.name
     )
-    database._db_pool = test_pool
-    database._IS_DB_INITIALIZED = True
-    database.get_pool = lambda: test_pool
-
-    # --- Run all migrations (single source of truth for schema) ---
-    from migrations.runner import run_migrations
-
-    count, versions = run_migrations()
-    logger.info(f"Migrations applied: {count} ({versions})")
-
-    # --- Seed users and products ---
-    from seed import seed_database
-
-    seed_database()
-
-    # Seed extra test-specific products
-    _seed_test_products()
-
-    # --- Configure RedisService to use real Redis container ---
-    import redis as redis_lib
-    from services.redis_service import RedisService, _LUA_DECREMENT_STOCK, _LUA_ROLLBACK_STOCK
-
-    redis_pool = redis_lib.ConnectionPool.from_url(redis_url, decode_responses=True, max_connections=20)
-    redis_client = redis_lib.Redis(connection_pool=redis_pool)
-    redis_client.ping()
-
-    raw_pool = redis_lib.ConnectionPool.from_url(redis_url, decode_responses=False, max_connections=20)
-    raw_client = redis_lib.Redis(connection_pool=raw_pool)
-
-    # Save original methods so tests can access them (e.g. test_redis_service_unmocked_methods)
-    RedisService._real_get_client = RedisService.get_client
-    RedisService._real_get_raw_client = RedisService.get_raw_client
-
-    RedisService._pool = redis_pool
-    RedisService._client = redis_client
-    RedisService._raw_pool = raw_pool
-    RedisService._raw_client = raw_client
-    RedisService._decr_script = redis_client.register_script(_LUA_DECREMENT_STOCK)
-    RedisService._rollback_script = redis_client.register_script(_LUA_ROLLBACK_STOCK)
-    RedisService._last_failure_time = 0.0
-    RedisService.get_client = classmethod(lambda cls: redis_client)
-    RedisService.get_raw_client = classmethod(lambda cls: raw_client)
-    RedisService.is_available = classmethod(lambda cls: True)
-
-    # --- Mock TaskService queue (no real RQ worker needed) ---
-    from services.task_service import TaskService
-
-    mock_job = MagicMock()
-    mock_job.id = "mock_job_test_7777"
-    mock_rq_queue = MagicMock()
-    mock_rq_queue.enqueue.return_value = mock_job
-    TaskService.get_queue = classmethod(lambda cls: mock_rq_queue)
-
-    # Pre-warm caches
-    try:
-        from repositories.product_repository import clear_product_cache, get_all_products
-        from repositories.user_repository import clear_user_cache, get_user_by_email
-        from repositories.analytics_repository import clear_analytics_cache
-
-        clear_product_cache()
-        clear_user_cache()
-        clear_analytics_cache()
-        get_all_products()
-        get_user_by_email("admin_dailydrop@gmail.com")
-        get_user_by_email("demo_dailydrop@gmail.com")
-    except Exception as e:
-        logger.warning(f"Warning pre-warming cache: {e}")
-
-    yield
-
-    # Teardown: close pools
-    try:
-        test_pool.closeall()
-    except Exception:
-        pass
-    try:
-        redis_client.close()
-    except Exception:
-        pass
+    return {"user": user, "token": token, "headers": {"Authorization": f"Bearer {token}"}}
 
 
-def _seed_test_products():
-    """Seed extra products referenced by integration tests."""
-    from core.database import get_db_connection
+@pytest_asyncio.fixture(scope="function")
+async def second_customer_auth(app_instance) -> Dict[str, Any]:
+    async with db_manager.session_factory() as session:
+        user = User(
+            name="Bob Customer",
+            email="bob@dailydrop.test",
+            password=hash_password("CustomerPass2"),
+            role="customer",
+        )
+        session.add(user)
+        await session.commit()
+        await session.refresh(user)
 
-    test_products = [
-        ("Organic Tomatoes", 3.99, "Vegetables", "Fresh", 50, "/static/fruits-vegetables/tomato.jpg"),
-        ("Whole Milk", 4.50, "Dairy", "Milk", 50, "/static/dairy-breakfast/milk.jpg"),
-        ("Apple", 1.50, "Fruits", "Fresh", 50, "/static/fruits-vegetables/apples.jpeg"),
-        ("Organic Almonds 500g", 12.50, "Grocery", "Dry Fruits", 50, "/static/dairy-breakfast/nut-butter.jpeg"),
-        ("Fresh Avocados 2pk", 6.00, "Fruits", "Fresh", 50, "/static/fruits-vegetables/cucumber.jpeg"),
-        ("Basmati Rice 5kg", 450.00, "Grocery", "Rice", 50, "/static/grocery/jasmine-rice.jpg"),
-        ("Olive Oil 1L", 600.00, "Grocery", "Oils", 50, "/static/grocery/fortune-sunlite-oil.jpeg"),
-        ("Organic Apples 1kg", 120.00, "Fruits", "Apples", 50, "/static/fruits-vegetables/green-apple.jpeg"),
-        ("Tea", 50.00, "Beverages", "Tea", 50, "/static/dairy-breakfast/red-label.jpg"),
-        ("Brown Bread", 40.00, "Bakery", "Bread", 50, "/static/dairy-breakfast/bread.jpg"),
-        ("Tamper Proof Oil", 400.00, "Grocery", "Oils", 50, "/static/grocery/fortune-sunlite-oil.jpeg"),
+    token, _ = create_access_token(
+        user_id=user.id, email=user.email, role=user.role, name=user.name
+    )
+    return {"user": user, "token": token, "headers": {"Authorization": f"Bearer {token}"}}
+
+
+@pytest_asyncio.fixture(scope="function")
+async def admin_auth(app_instance) -> Dict[str, Any]:
+    async with db_manager.session_factory() as session:
+        admin = User(
+            name="Admin User",
+            email="admin@dailydrop.test",
+            password=hash_password("AdminPass123"),
+            role="admin",
+        )
+        session.add(admin)
+        await session.commit()
+        await session.refresh(admin)
+
+    token, _ = create_access_token(
+        user_id=admin.id, email=admin.email, role=admin.role, name=admin.name
+    )
+    return {"user": admin, "token": token, "headers": {"Authorization": f"Bearer {token}"}}
+
+
+@pytest_asyncio.fixture(scope="function")
+async def seeded_products(app_instance) -> List[Product]:
+    items = [
+        Product(
+            name="Organic Alphonso Mangoes",
+            price=Decimal("249.00"),
+            category="Fruits & Vegetables",
+            subcategory="Fresh Fruits",
+            image_path="images/mango.png",
+            description="Sweet Ratnagiri Alphonso mangoes",
+            stock=25,
+        ),
+        Product(
+            name="A2 Desi Cow Milk 1L",
+            price=Decimal("85.50"),
+            category="Dairy & Bakery",
+            subcategory="Milk",
+            image_path="images/milk.png",
+            description="Farm fresh A2 milk",
+            stock=10,
+        ),
+        Product(
+            name="Limited Flash Drop Coffee",
+            price=Decimal("399.00"),
+            category="Snacks & Beverages",
+            subcategory="Coffee",
+            image_path="images/coffee.png",
+            description="Small-batch artisanal roast",
+            stock=3,
+        ),
+        Product(
+            name="Sold Out Avocado Pack",
+            price=Decimal("199.00"),
+            category="Fruits & Vegetables",
+            subcategory="Exotic",
+            image_path="images/avocado.png",
+            description="Currently out of stock",
+            stock=0,
+        ),
     ]
-    try:
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                for p_name, p_price, p_cat, p_sub, p_stk, p_img in test_products:
-                    cursor.execute(
-                        """
-                        INSERT INTO products (name, price, category, subcategory, image_path, description, stock)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT DO NOTHING
-                        """,
-                        (p_name, p_price, p_cat, p_sub, p_img, "Test catalog product", p_stk),
-                    )
-    except Exception as e:
-        logger.warning(f"Warning seeding test products: {e}")
-
-
-# =============================================================================
-# Per-test isolation: truncate all tables + flush Redis
-# =============================================================================
-
-# Tables in dependency-safe truncation order (children before parents)
-_ALL_TABLES = [
-    "outbox_events",
-    "wishlist",
-    "order_items",
-    "pending_orders",
-    "orders",
-    "contact_messages",
-    "products",
-    "users",
-]
-
-
-@pytest.fixture(autouse=True)
-def _isolate_test():
-    """
-    Before each test: truncate all data tables and re-seed.
-    Uses TRUNCATE ... RESTART IDENTITY CASCADE for speed and correctness.
-    Redis is flushed to clear stock cache and idempotency keys.
-    """
-    from core.database import get_db_connection
-    from services.redis_service import RedisService
-
-    # Truncate all data tables (not schema_migrations)
-    with get_db_connection() as conn:
-        with conn.cursor() as cursor:
-            cursor.execute("TRUNCATE TABLE {} RESTART IDENTITY CASCADE".format(", ".join(_ALL_TABLES)))
-
-    # Flush Redis
-    client = RedisService.get_client()
-    if client:
-        try:
-            client.flushdb()
-        except Exception:
-            pass
-
-    # Re-seed minimal fixtures
-    _reseed_fixtures()
-
-    # Clear caches so tests start fresh
-    try:
-        from repositories.product_repository import clear_product_cache
-        from repositories.user_repository import clear_user_cache
-        from repositories.analytics_repository import clear_analytics_cache
-
-        clear_product_cache()
-        clear_user_cache()
-        clear_analytics_cache()
-    except Exception:
-        pass
-
-    yield
-
-
-def _reseed_fixtures():
-    """Re-seed users and products for each test."""
-    from core.database import get_db_connection
-    from werkzeug.security import generate_password_hash
-
-    admin_pass = generate_password_hash("Dailydrop@173")
-    demo_pass = generate_password_hash("Demouser@123")
-
-    with get_db_connection() as conn:
-        with conn.cursor() as cursor:
-            # Users
-            cursor.execute(
-                "INSERT INTO users (name, email, password, role) VALUES (%s, %s, %s, %s) ON CONFLICT (email) DO NOTHING",
-                ("Admin User", "admin_dailydrop@gmail.com", admin_pass, "admin"),
-            )
-            cursor.execute(
-                "INSERT INTO users (name, email, password, role) VALUES (%s, %s, %s, %s) ON CONFLICT (email) DO NOTHING",
-                ("Demo Customer", "demo_dailydrop@gmail.com", demo_pass, "customer"),
-            )
-
-    # Seed products from seed file + test-specific products
-    _seed_products_from_file()
-    _seed_test_products()
-
-
-def _seed_products_from_file():
-    """Seed catalog products from seeds/products.json."""
-    from core.database import get_db_connection
-
-    json_seed = os.path.join(ROOT_DIR, "seeds", "products.json")
-    js_file = os.path.join(ROOT_DIR, "static", "js", "products.js")
-    seed_file = json_seed if os.path.exists(json_seed) else js_file
-    if not os.path.exists(seed_file):
-        return
-    try:
-        with open(seed_file, "r", encoding="utf-8") as f:
-            c = f.read()
-        if seed_file.endswith(".json"):
-            raw_prods = json.loads(c)
-        else:
-            start = c.find("[")
-            end = c.rfind("]") + 1
-            raw_prods = json.loads(c[start:end]) if (start != -1 and end != -1) else []
-
-        with get_db_connection() as conn:
-            with conn.cursor() as cursor:
-                for pid, p in enumerate(raw_prods, start=1):
-                    unique_stock = 30 + ((pid * 7) % 65)
-                    cursor.execute(
-                        """
-                        INSERT INTO products (product_id, name, price, category, subcategory, image_path, description, stock)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (product_id) DO NOTHING
-                        """,
-                        (
-                            pid,
-                            p.get("title", "Product"),
-                            float(p.get("price", 0)),
-                            p.get("category", "Grocery"),
-                            p.get("subcategory", ""),
-                            p.get("image", "/static/product-placeholder.svg"),
-                            p.get("description", ""),
-                            unique_stock,
-                        ),
-                    )
-                # Reset sequence to max product_id
-                cursor.execute(
-                    "SELECT setval(pg_get_serial_sequence('products', 'product_id'), COALESCE(MAX(product_id), 1)) FROM products"
-                )
-    except Exception as e:
-        logger.warning(f"Warning seeding catalog products: {e}")
-
-
-@pytest.fixture(autouse=True)
-def check_db_availability():
-    """DB availability check: Testcontainer is always available."""
-    return
+    async with db_manager.session_factory() as session:
+        session.add_all(items)
+        await session.commit()
+        for p in items:
+            await session.refresh(p)
+            await redis_manager.set_stock(p.product_id, p.stock)
+    return items

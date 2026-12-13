@@ -176,40 +176,29 @@ function getAdminStats() {
 
 
 
-        // 1-Click Autonomous Traffic Simulator Pulse
+        // Check Live 1-Minute Redis Traffic Pulse
         async function triggerTrafficPulse(btn) {
             if (!btn) btn = document.getElementById('trafficPulseBtn');
             const originalHtml = btn ? btn.innerHTML : '';
             if (btn) {
                 btn.disabled = true;
-                btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Dispatching...</span>`;
+                btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Checking...</span>`;
             }
 
             try {
                 const res = await csrfFetch('/api/v1/admin/traffic/pulse', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({ count: 1 })
+                    method: 'GET',
                 });
                 const data = await res.json();
                 if (data.success) {
-                    showToast(data.message || '⚡ Quick-commerce order dispatched!');
-                    const navCounter = document.getElementById('navOrderCount');
-                    if (navCounter) {
-                        const cur = parseInt(navCounter.textContent.replace(/,/g, '')) || 0;
-                        navCounter.textContent = (cur + (data.count || 1)).toLocaleString();
-                    }
-                    setTimeout(() => {
-                        window.location.reload();
-                    }, 900);
+                    const rpm = Number(data.active_requests_1m || 0);
+                    showToast(`Live traffic pulse: ${rpm} active request${rpm === 1 ? '' : 's'} in the last minute`);
                 } else {
-                    showToast(data.error || 'Failed to spawn order', true);
+                    showToast(data.error || 'Failed to read traffic pulse', true);
                 }
             } catch (err) {
                 console.error('Traffic pulse error:', err);
-                showToast('Network error spawning live order', true);
+                showToast('Network error reading traffic pulse', true);
             } finally {
                 if (btn) {
                     btn.disabled = false;
