@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 import secrets
 from typing import List, Optional
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -20,8 +21,29 @@ def is_weak_key(value: str) -> bool:
 def to_async_postgres_url(url: str) -> str:
     for prefix in ("postgresql+psycopg2://", "postgres://", "postgresql://"):
         if url.startswith(prefix):
-            return "postgresql+asyncpg://" + url[len(prefix) :]
-    return url
+            url = "postgresql+asyncpg://" + url[len(prefix) :]
+            break
+    if "?" not in url:
+        return url
+    parts = urlsplit(url)
+    params = []
+    has_ssl = False
+    needs_ssl = False
+    for k, v in parse_qsl(parts.query, keep_blank_values=True):
+        kl = k.lower()
+        if kl == "ssl":
+            has_ssl = True
+            params.append((k, v))
+        elif kl == "sslmode":
+            if v.lower() in {"require", "verify-ca", "verify-full", "prefer"}:
+                needs_ssl = True
+        elif kl == "channel_binding":
+            continue
+        else:
+            params.append((k, v))
+    if needs_ssl and not has_ssl:
+        params.append(("ssl", "require"))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), parts.fragment))
 
 
 def to_sync_postgres_url(url: str) -> str:

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 import logging
+import os
 from typing import Optional
 
 from sqlalchemy import text
@@ -68,8 +69,9 @@ class AsyncDatabaseManager:
             "echo": cfg.DB_ECHO,
             "pool_pre_ping": True,
         }
-        if use_null_pool or cfg.is_testing:
-            # NullPool avoids cross-event-loop connection reuse issues in pytest-asyncio function-scoped loops
+        is_serverless = bool(os.getenv("VERCEL"))
+        if use_null_pool or cfg.is_testing or is_serverless:
+            # NullPool avoids cross-event-loop connection reuse issues in pytest-asyncio and serverless environments
             engine_kwargs["poolclass"] = NullPool
         else:
             engine_kwargs.update(
@@ -105,6 +107,8 @@ class AsyncDatabaseManager:
 
     async def health_check(self) -> bool:
         """Run a lightweight SELECT 1 against PostgreSQL."""
+        if self._session_factory is None:
+            self.init()
         async with self.session_factory() as session:
             result = await session.execute(text("SELECT 1"))
             return result.scalar_one() == 1
@@ -114,6 +118,8 @@ class AsyncDatabaseManager:
         FastAPI dependency yielding a managed AsyncSession with explicit transaction boundaries.
         Rolls back cleanly on exception without destroying healthy connections, and always closes the session.
         """
+        if self._session_factory is None:
+            self.init()
         async with self.session_factory() as session:
             try:
                 yield session

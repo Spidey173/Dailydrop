@@ -424,6 +424,7 @@ def _render(request: Request, template_name: str, **context: Any) -> HTMLRespons
     ctx = {
         "request": request,
         "session": request.session,
+        "is_logged_in": bool(request.session.get("user_id")),
         "url_for": _build_url_for(request),
         "csrf_token": lambda: token,
         "csp_nonce": getattr(request.state, "csp_nonce", ""),

@@ -51,6 +51,23 @@ def verify_password(plain_password: str, stored_hash: str) -> Tuple[bool, bool]:
         except (VerifyMismatchError, VerificationError, InvalidHashError):
             return False, False
 
+    if stored_hash.startswith("scrypt:"):
+        try:
+            method, salt, expected_hex = stored_hash.split("$", 2)
+            _, n_str, r_str, p_str = method.split(":")
+            dk = hashlib.scrypt(
+                plain_password.encode("utf-8"),
+                salt=salt.encode("utf-8"),
+                n=int(n_str),
+                r=int(r_str),
+                p=int(p_str),
+                maxmem=132 * 1024 * 1024,
+                dklen=64,
+            )
+            return hmac.compare_digest(dk.hex(), expected_hex), False
+        except (ValueError, TypeError):
+            return False, False
+
     return False, False
 
 

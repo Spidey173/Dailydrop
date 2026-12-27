@@ -171,3 +171,5 @@ static/uploads/
 !static/uploads/.gitkeep
 .env*
 !.env.example
+.vercel
+.vercelignore
