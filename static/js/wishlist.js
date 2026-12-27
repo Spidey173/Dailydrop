@@ -6,6 +6,9 @@ window.wishlistProductIds = new Set();
 
 // Fetch wishlisted product IDs on initialization
 async function initWishlist() {
+  if (window.IS_USER_LOGGED_IN === false || (typeof isUserLoggedIn === 'function' && !isUserLoggedIn())) {
+    return;
+  }
   try {
     const res = await fetch('/api/v1/wishlist/ids');
     if (!res.ok) return;

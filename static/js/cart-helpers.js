@@ -116,9 +116,16 @@ function reconcileCartWithCatalog() {
   return changed;
 }
 
-// Background asynchronous catalog fetch from API to guarantee client-side healing
-async function ensureCatalogAndReconcileCart() {
-  if (!window.productsDB || window.productsDB.length === 0) {
+// Shared single-flight catalog fetch from API with pagination support
+async function fetchAuthoritativeCatalog() {
+  if (window.productsDB && window.productsDB.length > 0) {
+    return window.productsDB;
+  }
+  if (window._catalogSyncPromise) {
+    return window._catalogSyncPromise;
+  }
+
+  window._catalogSyncPromise = (async () => {
     try {
       let page = 1;
       let totalPages = 1;
@@ -130,7 +137,9 @@ async function ensureCatalogAndReconcileCart() {
         const data = await res.json();
         const prods = (data && (data.products || (Array.isArray(data) ? data : []))) || [];
         allProducts = allProducts.concat(prods);
-        totalPages = (data && data.pages) ? data.pages : 1;
+        totalPages = (data && data.pagination && data.pagination.total_pages)
+          ? data.pagination.total_pages
+          : ((data && data.pages) ? data.pages : 1);
         page++;
       }
 
@@ -147,25 +156,41 @@ async function ensureCatalogAndReconcileCart() {
           description: p.description || ''
         }));
         document.dispatchEvent(new CustomEvent('productsSynced', { detail: window.productsDB }));
-        if (reconcileCartWithCatalog()) {
-          updateCartCount();
-          if (typeof loadCart === 'function') loadCart();
-          if (typeof updateProductButtons === 'function') updateProductButtons();
-        }
       }
+      return window.productsDB || [];
     } catch (e) {
       // offline / deferred fallback
+      return [];
+    } finally {
+      window._catalogSyncPromise = null;
     }
-  } else {
-    if (reconcileCartWithCatalog()) {
+  })();
+
+  return window._catalogSyncPromise;
+}
+
+// Background asynchronous catalog fetch from API to guarantee client-side healing
+async function ensureCatalogAndReconcileCart() {
+  const cart = JSON.parse(localStorage.getItem('cart')) || [];
+  if (!Array.isArray(cart) || cart.length === 0) {
+    return;
+  }
+
+  if (!window.productsDB || window.productsDB.length === 0) {
+    const synced = await fetchAuthoritativeCatalog();
+    if (synced.length > 0 && reconcileCartWithCatalog()) {
       updateCartCount();
       if (typeof loadCart === 'function') loadCart();
       if (typeof updateProductButtons === 'function') updateProductButtons();
     }
+  } else if (reconcileCartWithCatalog()) {
+    updateCartCount();
+    if (typeof loadCart === 'function') loadCart();
+    if (typeof updateProductButtons === 'function') updateProductButtons();
   }
 }
 
-// Initial immediate sync pass
+// Initial immediate sync pass (only fetches when cart has items)
 ensureCatalogAndReconcileCart();
 
 

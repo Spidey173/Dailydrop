@@ -19,7 +19,7 @@
   <link href="/static/vendor/fonts/fonts.css" rel="stylesheet" />
   
   <!-- Centralized Stylesheet -->
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}?v=20261227_1">
   
   <style nonce="{{ csp_nonce }}">
     body {
@@ -567,8 +567,12 @@
       }
     }
   </style>
-  <script src="{{ url_for('static', filename='js/wishlist.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/cart-helpers.js') }}" defer></script>
+  <script nonce="{{ csp_nonce }}">
+    window.IS_USER_LOGGED_IN = {{ 'true' if is_logged_in else 'false' }};
+    window.CSRF_TOKEN = "{{ csrf_token() }}";
+  </script>
+  <script src="{{ url_for('static', filename='js/wishlist.js') }}?v=20261227_1" defer></script>
+  <script src="{{ url_for('static', filename='js/cart-helpers.js') }}?v=20261227_1" defer></script>
   <script src="{{ url_for('static', filename='js/live-search.js') }}" defer></script>
 </head>
 <body>

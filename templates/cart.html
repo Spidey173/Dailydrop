@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css" />
   
   <!-- Centralized Stylesheet -->
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}?v=20261227_1">
 
   <style nonce="{{ csp_nonce }}">
     body {
@@ -389,8 +389,12 @@
       }
     }
   </style>
-  <script src="{{ url_for('static', filename='js/wishlist.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/cart-helpers.js') }}"></script>
+  <script nonce="{{ csp_nonce }}">
+    window.IS_USER_LOGGED_IN = {{ 'true' if is_logged_in else 'false' }};
+    window.CSRF_TOKEN = "{{ csrf_token() }}";
+  </script>
+  <script src="{{ url_for('static', filename='js/wishlist.js') }}?v=20261227_1" defer></script>
+  <script src="{{ url_for('static', filename='js/cart-helpers.js') }}?v=20261227_1"></script>
   <script src="{{ url_for('static', filename='js/live-search.js') }}" defer></script>
 </head>
 <body>
@@ -434,9 +438,18 @@
 
   <div class="cart-page">
     <div id="cartContent">
-      <h2 class="cart-header"><i class="fas fa-shopping-cart" style="color: var(--primary);"></i> Your Cart</h2>
+      <h2 id="cartHeader" class="cart-header"><i class="fas fa-shopping-cart" style="color: var(--primary);"></i> Your Cart</h2>
+
+      <div id="cartEmptyState" class="empty-cart-card" style="display:none;">
+        <div class="empty-cart-icon"><i class="fas fa-shopping-basket"></i></div>
+        <h3>Your cart is empty</h3>
+        <p>Looks like you haven't added anything to your cart yet. Let's find some fresh and premium essentials!</p>
+        <a href="{{ url_for('index') }}" class="shop-now-btn">
+          <i class="fas fa-arrow-left"></i> Start Shopping
+        </a>
+      </div>
       
-      <div class="cart-layout">
+      <div id="cartLayout" class="cart-layout">
         <!-- Cart Items Column -->
         <div id="cartItems" class="cart-items-container">
           <!-- Cart items load here dynamically -->
@@ -471,6 +484,15 @@
         updateCartCount();
         loadCart();
     });
+
+    function escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
 
     function updateCartCount() {
         const cart = JSON.parse(localStorage.getItem('cart')) || [];
@@ -521,45 +543,49 @@
             localStorage.setItem('cart', JSON.stringify(cart));
         }
 
+        const cartHeader = document.getElementById('cartHeader');
+        const cartLayout = document.getElementById('cartLayout');
+        const cartEmptyState = document.getElementById('cartEmptyState');
         const cartItemsDiv = document.getElementById('cartItems');
-        const cartContentDiv = document.getElementById('cartContent');
+        const cartSummaryEl = document.getElementById('cartSummary');
+        if (!cartItemsDiv || !cartSummaryEl) return;
+
         cartItemsDiv.innerHTML = '';
 
         if (cart.length === 0) {
-            cartContentDiv.innerHTML = `
-                <div class="empty-cart-card">
-                    <div class="empty-cart-icon"><i class="fas fa-shopping-basket"></i></div>
-                    <h3>Your cart is empty</h3>
-                    <p>Looks like you haven't added anything to your cart yet. Let's find some fresh and premium essentials!</p>
-                    <a href="{{ url_for('index') }}" class="shop-now-btn">
-                        <i class="fas fa-arrow-left"></i> Start Shopping
-                    </a>
-                </div>
-            `;
-            document.getElementById('cartSummary').style.display = 'none';
+            if (cartHeader) cartHeader.style.display = 'none';
+            if (cartLayout) cartLayout.style.display = 'none';
+            if (cartEmptyState) cartEmptyState.style.display = 'block';
+            cartSummaryEl.style.display = 'none';
             return;
         }
+
+        if (cartHeader) cartHeader.style.display = 'flex';
+        if (cartLayout) cartLayout.style.display = 'grid';
+        if (cartEmptyState) cartEmptyState.style.display = 'none';
 
         let grandTotal = 0;
         cart.forEach(item => {
             const unitPrice = parseFloat(item.price) || 0;
             const itemTotal = unitPrice * item.quantity;
             grandTotal += itemTotal;
+            const safeName = escapeHtml(item.name);
+            const safeImage = escapeHtml(item.image || '/static/product-placeholder.svg');
 
             const itemDiv = document.createElement('div');
             itemDiv.className = 'cart-item';
             itemDiv.innerHTML = `
-                <img src="${item.image}" alt="${item.name}" data-fallback-src="/static/product-placeholder.svg" />
+                <img src="${safeImage}" alt="${safeName}" data-fallback-src="/static/product-placeholder.svg" />
                 <div class="cart-item-details">
-                    <h3 class="cart-item-title">${item.name}</h3>
+                    <h3 class="cart-item-title">${safeName}</h3>
                     <div class="cart-item-price">Price: <span>Rs. ${unitPrice.toFixed(2)}</span></div>
                     <div class="cart-item-actions">
                         <div class="qty-controls">
-                            <button data-action="cart-decrease-qty" data-name="${item.name}" class="qty-btn">-</button>
+                            <button data-action="cart-decrease-qty" data-name="${safeName}" class="qty-btn">-</button>
                             <span class="qty-value">${item.quantity}</span>
-                            <button data-action="cart-increase-qty" data-name="${item.name}" class="qty-btn">+</button>
+                            <button data-action="cart-increase-qty" data-name="${safeName}" class="qty-btn">+</button>
                         </div>
-                        <button data-action="cart-remove-item" data-name="${item.name}" class="remove-btn">
+                        <button data-action="cart-remove-item" data-name="${safeName}" class="remove-btn">
                             <i class="fas fa-trash-alt"></i> Remove
                         </button>
                     </div>
@@ -576,7 +602,7 @@
         document.getElementById('subtotalPrice').innerText = `Rs. ${subtotal.toFixed(2)}`;
         document.getElementById('deliveryFee').innerText = fee === 0 ? 'FREE' : `Rs. ${fee.toFixed(2)}`;
         document.getElementById('totalPrice').innerText = `Rs. ${total.toFixed(2)}`;
-        document.getElementById('cartSummary').style.display = 'block';
+        cartSummaryEl.style.display = 'block';
     }
 
     function increaseQuantity(productName) {

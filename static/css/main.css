@@ -551,7 +551,7 @@ button {
 .slide-content {
   position: absolute;
   top: 50%;
-  left: 6%;
+  left: clamp(96px, 8%, 120px);
   transform: translateY(-50%);
   color: #ffffff;
   z-index: 2;
